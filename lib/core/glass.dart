@@ -368,90 +368,34 @@ class OrbitLogo extends StatelessWidget {
     return SizedBox(
       width: size,
       height: size,
-      child: CustomPaint(painter: _OrbitLogoPainter(size: size, glow: glow)),
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          if (glow)
+            Positioned.fill(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: RadialGradient(
+                    colors: [
+                      OrbitColors.aquaInk.withValues(alpha: 0.16),
+                      Colors.transparent,
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          Image.asset(
+            'assets/brand/orbit_mark.png',
+            width: size,
+            height: size,
+            fit: BoxFit.contain,
+            filterQuality: FilterQuality.high,
+          ),
+        ],
+      ),
     );
   }
-}
-
-class _OrbitLogoPainter extends CustomPainter {
-  _OrbitLogoPainter({required this.size, required this.glow});
-
-  final double size;
-  final bool glow;
-
-  @override
-  void paint(Canvas canvas, Size canvasSize) {
-    final center = Offset(canvasSize.width / 2, canvasSize.height / 2);
-    final r = canvasSize.width;
-
-    if (glow) {
-      final glowPaint = Paint()
-        ..shader = RadialGradient(
-          colors: [
-            OrbitColors.aquaInk.withValues(alpha: 0.28),
-            Colors.transparent,
-          ],
-        ).createShader(Rect.fromCircle(center: center, radius: r / 2));
-      canvas.drawCircle(center, r / 2, glowPaint);
-    }
-
-    canvas.save();
-    canvas.translate(center.dx, center.dy);
-    canvas.rotate(-0.42);
-
-    final orbitRect = Rect.fromCenter(
-      center: Offset.zero,
-      width: r * 0.98,
-      height: r * 0.42,
-    );
-    final orbitPaint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = math.max(1.0, r * 0.045)
-      ..shader = SweepGradient(
-        colors: [
-          OrbitColors.aquaInk,
-          OrbitColors.violetInk,
-          OrbitColors.aquaInk,
-        ],
-        stops: const [0, 0.55, 0],
-      ).createShader(orbitRect);
-    canvas.drawOval(orbitRect, orbitPaint);
-
-    final moon = Paint()
-      ..shader = LinearGradient(
-        colors: [OrbitColors.aquaInk, OrbitColors.violetInk],
-      ).createShader(Rect.fromCircle(
-        center: Offset(r * 0.47, 0),
-        radius: r * 0.06,
-      ));
-    canvas.drawCircle(Offset(r * 0.47, 0), r * 0.055, moon);
-    canvas.restore();
-
-    final sphereRect = Rect.fromCircle(center: center, radius: r * 0.31);
-    final spherePaint = Paint()
-      ..shader = const RadialGradient(
-        center: Alignment(-0.35, -0.45),
-        radius: 0.95,
-        colors: [
-          Color(0xFFC9FCFF),
-          Color(0xFF7BEFFF),
-          Color(0xFF7C6BFF),
-          Color(0xFF2B2170),
-        ],
-        stops: [0.0, 0.28, 0.72, 1.0],
-      ).createShader(sphereRect);
-    canvas.drawCircle(center, r * 0.31, spherePaint);
-
-    // Specular dot on the sphere.
-    canvas.drawCircle(
-      Offset(center.dx - r * 0.11, center.dy - r * 0.13),
-      r * 0.055,
-      Paint()..color = Colors.white.withValues(alpha: 0.65),
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant _OrbitLogoPainter oldDelegate) => false;
 }
 
 class CoinAvatar extends StatelessWidget {
