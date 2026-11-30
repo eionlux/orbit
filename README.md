@@ -137,7 +137,7 @@ OKX 官方自 2021 年起不向中国大陆提供服务，官网在大陆无法�
 环境：Flutter 3.44.9 / Dart 3.12.2。
 
 ```powershell
-cd D:\AI\Orbit
+cd orbit
 flutter pub get
 flutter analyze
 flutter test
@@ -149,11 +149,11 @@ Windows 端已停止建设（保留源码，不再随版本构建）。
 Android 安装包：
 
 ```text
-D:\AI\Orbit\build\app\outputs\flutter-apk\app-release.apk
+build\app\outputs\flutter-apk\app-release.apk
 ```
 
 `android/gradle.properties` 已关闭 Kotlin 增量缓存（`kotlin.incremental=false`、
-`kotlin.incremental.useClasspathSnapshot=false`）。本机 Pub cache 在 `C:`、工程在 `D:`，
+`kotlin.incremental.useClasspathSnapshot=false`）。当 Pub cache 与工程不在同一盘符时，
 不关会在 `shared_preferences_android:compileReleaseKotlin` 阶段报
 `Could not close incremental caches`。
 
