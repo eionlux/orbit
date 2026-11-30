@@ -145,12 +145,49 @@ class _LockOverlayState extends State<_LockOverlay> {
 
   Future<void> _unlock(List<int> pattern) async {
     if (_busy) return;
+    _attempt(patternSecret(pattern));
+  }
+
+  /// Same path as the gesture, kept for wallets locked with the old text
+  /// password so an upgrade does not strand the stored credentials.
+  Future<void> _unlockWithPassword() async {
+    if (_busy) return;
+    final controller = TextEditingController();
+    final value = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: OrbitColors.paper,
+        title: Text('用原密码解锁', style: OrbitText.style(15, weight: FontWeight.w700)),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          obscureText: true,
+          style: OrbitText.style(13, color: OrbitColors.ink),
+          decoration: InputDecoration(hintText: '升级前设置的应用密码'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text('取消', style: OrbitText.style(12, color: OrbitColors.dim)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, controller.text),
+            child: Text('解锁', style: OrbitText.style(12, color: OrbitColors.aquaInk)),
+          ),
+        ],
+      ),
+    );
+    if (value == null || value.isEmpty) return;
+    _attempt(value);
+  }
+
+  Future<void> _attempt(String secret) async {
     setState(() {
       _busy = true;
       _error = null;
     });
     try {
-      await widget.state.settings.unlock(patternSecret(pattern));
+      await widget.state.settings.unlock(secret);
     } catch (_) {
       _attempts++;
       if (mounted) {
@@ -170,6 +207,32 @@ class _LockOverlayState extends State<_LockOverlay> {
     }
   }
 
+  Future<void> _resetVault() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: OrbitColors.paper,
+        title: Text('清空本机密钥？', style: OrbitText.style(15, weight: FontWeight.w700)),
+        content: Text(
+          '这会删除本机保存的 API 密钥，之后需要在设置里重新绑定。已经记不得手势或旧密码时，这是唯一的出路。',
+          style: OrbitText.style(12, color: OrbitColors.inkDim, height: 1.5),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text('取消', style: OrbitText.style(12, color: OrbitColors.dim)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text('清空', style: OrbitText.style(12, color: OrbitColors.redInk)),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    await widget.state.settings.clearCredentials();
+  }
+
   @override
   Widget build(BuildContext context) {
     return Container(
@@ -180,7 +243,7 @@ class _LockOverlayState extends State<_LockOverlay> {
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 24),
             child: GlassPanel(
-              padding: const EdgeInsets.fromLTRB(20, 24, 20, 20),
+              padding: const EdgeInsets.fromLTRB(20, 24, 20, 16),
               glowColor: OrbitColors.violetInk,
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -201,7 +264,6 @@ class _LockOverlayState extends State<_LockOverlay> {
                     key: _lockKey,
                     size: 250,
                     error: _error != null,
-                    enabled: !_busy,
                     onCompleted: _unlock,
                   ),
                   const SizedBox(height: 4),
@@ -211,6 +273,27 @@ class _LockOverlayState extends State<_LockOverlay> {
                       10.5,
                       color: _error != null ? OrbitColors.redInk : OrbitColors.mute,
                     ),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      GestureDetector(
+                        onTap: _busy ? null : _unlockWithPassword,
+                        child: Text(
+                          '用原密码解锁',
+                          style: OrbitText.style(10.5, color: OrbitColors.aquaInk),
+                        ),
+                      ),
+                      const SizedBox(width: 16),
+                      GestureDetector(
+                        onTap: _busy ? null : _resetVault,
+                        child: Text(
+                          '重置本机密钥',
+                          style: OrbitText.style(10.5, color: OrbitColors.mute),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),

@@ -112,6 +112,7 @@ class PatternLockState extends State<PatternLock> {
               }
             }
           : null,
+      onPanCancel: widget.enabled ? reset : null,
       child: SizedBox(
         width: widget.size,
         height: widget.size,

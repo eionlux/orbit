@@ -92,6 +92,10 @@ Dock 的 z 序就是 API：滑块透镜 `_GlassLens` 画在图标/文字之后�
 私有接口使用本地 HMAC-SHA256 签名；请求头 `OK-ACCESS-KEY / SIGN / TIMESTAMP / PASSPHRASE`，模拟盘额外带 `x-simulated-trading: 1`。
 建议在 OKX 创建 API Key 时只勾选「读取」与「交易」，**不要开通提币**，并绑定 IP 白名单。
 
+![手势解锁](docs/v8_lock.png)
+
+解锁层支持九宫格手势；忘记手势时可用升级前设置的原密码解锁，或清空本机密钥后重新绑定（不会影响 OKX 账户本身）。
+
 ## 网络说明（重要）
 
 OKX 官方 API 域名只有：
