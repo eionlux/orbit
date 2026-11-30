@@ -50,3 +50,7 @@ app.*.map.json
 /android/key.properties
 /windows/flutter/ephemeral/
 **/ephemeral/
+
+# 本机调试截图（含个人桌面信息，不提交仓库）
+/docs/v8_desktop.png
+/docs/v8_home.png
