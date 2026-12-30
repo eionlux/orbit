@@ -10,12 +10,14 @@ export const OrderBook = React.memo(function OrderBook({
   instId,
   tickSz,
   lastPrice = 0,
+  open24h = 0,
   onPickPrice,
   embedded = false,
 }: {
   instId: string;
   tickSz: string;
   lastPrice?: number;
+  open24h?: number;
   onPickPrice?: (px: string) => void;
   embedded?: boolean;
 }) {
@@ -174,7 +176,7 @@ export const OrderBook = React.memo(function OrderBook({
                 {displayAsks.map((l, i) => (
                   <div className="book-row" key={`a-${l.px}`} onClick={() => onPickPrice?.(fmtFixedPlain(l.px, dec))} title="点击回填委托价格">
                     <div className="depth-bar depth-ask" style={{ width: `${Math.min(100, (l.cum / aggregated.maxCum) * 100)}%` }} />
-                    <span className="txt-1">{fmtPrice(l.px, dec)}</span>
+                    <span className="down-txt">{fmtPrice(l.px, dec)}</span>
                     <span className="txt-2">{fmtQty(l.sz, 4)}</span>
                     <span className="txt-3">{fmtQty(l.cum, 3)}</span>
                   </div>
@@ -182,7 +184,7 @@ export const OrderBook = React.memo(function OrderBook({
               </div>
               <div className="book-mid">
                 <div className="between">
-                  <span className="price" style={{ fontSize: 18, fontWeight: 800 }}>
+                  <span className="price" style={{ fontSize: 18, fontWeight: 800, color: last > 0 ? (open24h > 0 ? (last >= open24h ? 'var(--up)' : 'var(--down)') : 'var(--up)') : undefined }}>
                     {lastPx > 0 ? fmtPrice(lastPx, decimalsOfStep(tickSz)) : '--'}
                   </span>
                   <span className="tag tag-muted">最新价</span>
@@ -196,7 +198,7 @@ export const OrderBook = React.memo(function OrderBook({
                 {aggregated.bidsCum.map((l) => (
                   <div className="book-row" key={`b-${l.px}`} onClick={() => onPickPrice?.(fmtFixedPlain(l.px, dec))} title="点击回填委托价格">
                     <div className="depth-bar depth-bid" style={{ width: `${Math.min(100, (l.cum / aggregated.maxCum) * 100)}%` }} />
-                    <span className="txt-1" style={{ fontWeight: 700 }}>{fmtPrice(l.px, dec)}</span>
+                    <span className="up-txt" style={{ fontWeight: 700 }}>{fmtPrice(l.px, dec)}</span>
                     <span className="txt-2">{fmtQty(l.sz, 4)}</span>
                     <span className="txt-3">{fmtQty(l.cum, 3)}</span>
                   </div>
@@ -206,14 +208,14 @@ export const OrderBook = React.memo(function OrderBook({
           )}
           <div className="mt-auto" style={{ borderTop: '1px solid var(--line)', paddingTop: 6, paddingBottom: 4 }}>
             <div className="between" style={{ padding: '0 10px', fontSize: 11 }}>
-              <span>买 <strong className="price">{aggregated.bidPct.toFixed(1)}%</strong></span>
-              <span>卖 <strong className="price">{aggregated.askPct.toFixed(1)}%</strong></span>
+              <span>买 <strong className="price up-txt">{aggregated.bidPct.toFixed(1)}%</strong></span>
+              <span>卖 <strong className="price down-txt">{aggregated.askPct.toFixed(1)}%</strong></span>
             </div>
             <div className="ratio-track">
               <div className="ratio-bid" style={{ width: `${aggregated.bidPct}%` }} />
               <div className="ratio-ask" style={{ width: `${aggregated.askPct}%` }} />
             </div>
-            <div className="muted" style={{ padding: '0 10px 4px', fontSize: 10.5 }}>实心条=买盘深度 · 斜纹=卖盘深度（黑白区分）</div>
+            <div className="muted" style={{ padding: '0 10px 4px', fontSize: 10.5 }}>绿色=买盘深度 · 红色=卖盘深度</div>
           </div>
         </div>
       ) : (
@@ -221,8 +223,8 @@ export const OrderBook = React.memo(function OrderBook({
           <div className="book-head-row"><span>价格</span><span>数量</span><span>时间</span></div>
           {trades.length === 0 ? <div className="state-box">暂无逐笔成交</div> : trades.map((t) => (
             <div className="book-row" key={t.tradeId} onClick={() => onPickPrice?.(String(t.px))}>
-              <span className={t.side === 'buy' ? 'txt-1' : 'txt-2'} style={{ fontWeight: t.side === 'buy' ? 700 : 400 }}>
-                {t.side === 'buy' ? '▲ ' : '▽ '}{fmtPrice(t.px, decimalsOfStep(tickSz))}
+              <span className={t.side === 'buy' ? 'up-txt' : 'down-txt'} style={{ fontWeight: t.side === 'buy' ? 700 : 400 }}>
+                {t.side === 'buy' ? '▲ ' : '▼ '}{fmtPrice(t.px, decimalsOfStep(tickSz))}
               </span>
               <span className="txt-2">{fmtQty(t.sz, 5)}</span>
               <span className="txt-3">{timeStr(t.ts).split(' ')[1] || timeStr(t.ts)}</span>

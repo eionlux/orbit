@@ -74,6 +74,9 @@ interface ToastItem {
 }
 
 interface AppContextValue {
+  gateState: 'checking' | 'locked' | 'unlocked';
+  gateUnlock: (pin: string) => Promise<void>;
+  gateLock: () => Promise<void>;
   theme: ThemeMode;
   toggleTheme: () => void;
   page: PageKey;
@@ -158,6 +161,7 @@ const K_BAR_LIST: Array<{ bar: string; label: string }> = [
 export { K_BAR_LIST };
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
+  const [gateState, setGateState] = useState<'checking' | 'locked' | 'unlocked'>('checking');
   const [theme, setTheme] = useState<ThemeMode>(() => (localStorage.getItem(LS_THEME) === 'light' ? 'light' : 'dark'));
   const [page, setPage] = useState<PageKey>('trade');
   const [selectedInstId, setSelectedInstIdState] = useState<string>(() => localStorage.getItem('orbit_web_last_inst') || 'BTC-USDT');
@@ -258,8 +262,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
-  // Load public instruments (SPOT + SWAP)
+  // Load public instruments (SPOT + SWAP) only after gate unlock
   useEffect(() => {
+    if (gateState !== 'unlocked') return;
     let cancelled = false;
     (async () => {
       try {
@@ -306,11 +311,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setInstruments(map);
         setInstrumentsReady(true);
       } catch (e) {
-        if (!cancelled) setTickersError(e instanceof Error ? e.message : '交易对信息加载失败');
+        if (!cancelled && (e as any)?.code !== 'GATE_LOCKED') setTickersError(e instanceof Error ? e.message : '交易对信息加载失败');
       }
     })();
     return () => { cancelled = true; };
-  }, []);
+  }, [gateState]);
 
   const refreshTickers = useCallback(async () => {
     try {
@@ -326,25 +331,26 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setTickers(merged);
       setTickersError(null);
     } catch (e) {
-      setTickersError(e instanceof Error ? e.message : '行情拉取失败');
+      if ((e as any)?.code !== 'GATE_LOCKED') setTickersError(e instanceof Error ? e.message : '行情拉取失败');
     } finally {
       setTickersLoading(false);
     }
   }, []);
 
-  // Tickers: REST full refresh every 4s + WS realtime push for selected instrument
+  // Tickers: REST full refresh every 4s + WS realtime push for selected instrument (only after gate unlock)
   useEffect(() => {
+    if (gateState !== 'unlocked') return;
     refreshTickers();
     const timer = window.setInterval(() => {
       if (document.visibilityState === 'visible') refreshTickers();
     }, 4000);
     return () => clearInterval(timer);
-  }, [refreshTickers]);
+  }, [refreshTickers, gateState]);
 
   useEffect(() => okxWs.onConnectionChange(setWsConnected), []);
 
   useEffect(() => {
-    if (!selectedInstId) return;
+    if (gateState !== 'unlocked' || !selectedInstId) return;
     // Buffer high-frequency WS ticker frames and flush into React state at most once per 300ms
     // so the whole page does not re-render 10-30 times per second.
     const buf: Record<string, Ticker> = {};
@@ -367,10 +373,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       unsub();
       if (timer !== null) window.clearTimeout(timer);
     };
-  }, [selectedInstId]);
+  }, [selectedInstId, gateState]);
 
   // Mark prices for SWAP positions / ticker bar (refresh every 6s)
   useEffect(() => {
+    if (gateState !== 'unlocked') return;
     let cancelled = false;
     const grab = async () => {
       try {
@@ -386,7 +393,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (document.visibilityState === 'visible') grab();
     }, 6000);
     return () => { cancelled = true; clearInterval(t); };
-  }, []);
+  }, [gateState]);
 
   // Vault management
   const setAutoLockMinutes = useCallback((m: number) => {
@@ -411,6 +418,74 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setAccountError(null);
     notify('info', '保险库已锁定，内存中的密钥已清除');
   }, [notify, wipeUnlocked]);
+
+  // ---- Numeric passcode gate lifecycle ----
+  const handleGateLockedExternal = useCallback(() => {
+    setGateState((cur) => {
+      if (cur === 'locked') return cur;
+      wipeUnlocked();
+      setAccountReady(false);
+      setAccountError(null);
+      setTickers({});
+      return 'locked';
+    });
+  }, [wipeUnlocked]);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/orbit-gate/status', { credentials: 'same-origin', cache: 'no-store' })
+      .then((r) => r.json())
+      .then((j) => { if (!cancelled) setGateState(j?.unlocked ? 'unlocked' : 'locked'); })
+      .catch(() => { if (!cancelled) setGateState('locked'); });
+    return () => { cancelled = true; };
+  }, []);
+
+  useEffect(() => {
+    window.addEventListener('orbit:gate-locked', handleGateLockedExternal);
+    // Keep sliding session cookie fresh and detect expiry every 4 minutes
+    const t = window.setInterval(async () => {
+      if (document.visibilityState !== 'visible' || gateState !== 'unlocked') return;
+      try {
+        const r = await fetch('/orbit-gate/status', { credentials: 'same-origin', cache: 'no-store' });
+        const j = await r.json();
+        if (!j?.unlocked) handleGateLockedExternal();
+      } catch { /* transient network hiccup: ignore */ }
+    }, 4 * 60 * 1000);
+    return () => {
+      window.removeEventListener('orbit:gate-locked', handleGateLockedExternal);
+      window.clearInterval(t);
+    };
+  }, [handleGateLockedExternal, gateState]);
+
+  const gateUnlock = useCallback(async (pin: string) => {
+    const r = await fetch('/orbit-gate/verify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({ pin }),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j?.ok) {
+      const err = new Error(j?.msg || '口令验证失败') as Error & { retryAfter?: number };
+      if (j?.retryAfter) err.retryAfter = Number(j.retryAfter);
+      throw err;
+    }
+    setGateState('unlocked');
+  }, []);
+
+  const gateLock = useCallback(async () => {
+    try {
+      await fetch('/orbit-gate/logout', { method: 'POST', credentials: 'same-origin' });
+    } catch { /* still lock locally even if network fails */ }
+    wipeUnlocked();
+    setAccountReady(false);
+    setAccountError(null);
+    setAccount(null);
+    setPositions([]);
+    setPendingOrders([]);
+    setTickers({});
+    setGateState('locked');
+  }, [wipeUnlocked]);
 
   useEffect(() => {
     if (autoLockMinutes <= 0 || Object.keys(unlocked).length === 0) return;
@@ -571,7 +646,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
-    if (!activeCred) {
+    if (gateState !== 'unlocked' || !activeCred) {
       setAccount(null); setPositions([]); setPendingOrders([]); setPendingAlgos([]);
       setConfig(null); setAccountReady(false); setAccountError(null);
       return;
@@ -584,7 +659,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       refreshAlgos();
     }, 5000);
     return () => clearInterval(t);
-  }, [activeCred?.apiKey, activeCred?.demoTrading]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [activeCred?.apiKey, activeCred?.demoTrading, gateState]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const loadHistory = useCallback(async () => {
     const cred = activeCredRef.current;
@@ -610,12 +685,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
-    if (page === 'trade' && activeCred) {
+    if (page === 'trade' && activeCred && gateState === 'unlocked') {
       loadHistory();
       const t = window.setInterval(() => loadHistory(), 20000);
       return () => clearInterval(t);
     }
-  }, [page, activeCred, loadHistory]);
+  }, [page, activeCred, loadHistory, gateState]);
 
   const loadFills = useCallback(async (instId?: string) => {
     const cred = activeCredRef.current;
@@ -661,6 +736,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const value: AppContextValue = useMemo(() => ({
+    gateState, gateUnlock, gateLock,
     theme, toggleTheme,
     page, navigate,
     selectedInstId, setSelectedInstId, selectedType, setSelectedType,
@@ -678,6 +754,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     notify, toasts, confirmAction, confirmState, closeConfirm,
     spotBalanceMap, marginCcyAvail,
   }), [
+    gateState, gateUnlock, gateLock,
     theme, toggleTheme, page, navigate, selectedInstId, setSelectedInstId, selectedType, setSelectedType,
     pageParam, clearPageParam, instruments, instrumentsReady, tickers, markPrices, tickersLoading, tickersError,
     refreshTickers, wsConnected, watchlist, toggleWatch, profiles, unlocked, activeProfileId, activeCred, activeLabel,

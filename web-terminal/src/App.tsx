@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { Lock, Settings as SettingsIcon, Sun, Moon, ShieldCheck } from 'lucide-react';
+import { Lock, Settings as SettingsIcon, Sun, Moon, ShieldCheck, KeyRound } from 'lucide-react';
 import { AppProvider, useApp } from './state/AppContext';
 import { ConfirmModalHost, ToastHost } from './components/Modal';
+import { GateScreen } from './components/GateScreen';
 import { UnlockModal } from './components/UnlockModal';
 import { HomePage } from './pages/HomePage';
 import { TradePage } from './pages/TradePage';
@@ -15,7 +16,7 @@ import { PageKey } from './types';
 function Shell() {
   const {
     page, navigate, theme, toggleTheme, activeCred, unlocked, profiles,
-    setActiveProfile, positions, lockVault,
+    setActiveProfile, positions, lockVault, gateState, gateLock,
   } = useApp();
   const [unlockOpen, setUnlockOpen] = useState(false);
 
@@ -24,6 +25,15 @@ function Shell() {
     window.addEventListener('orbit:open-unlock', onOpen);
     return () => window.removeEventListener('orbit:open-unlock', onOpen);
   }, []);
+
+  if (gateState === 'locked') return <GateScreen />;
+  if (gateState === 'checking') {
+    return (
+      <div className="gate-wrap">
+        <div className="muted" style={{ fontSize: 14 }}>正在检查访问会话…</div>
+      </div>
+    );
+  }
 
   const navItems: Array<{ key: PageKey; label: string }> = [
     { key: 'home', label: '首页' },
@@ -77,7 +87,8 @@ function Shell() {
             <button className="btn btn-sm btn-primary" onClick={() => navigate('settings')}>绑定 API 账户</button>
           )}
 
-          <button className="btn btn-ghost btn-sm" title={theme === 'dark' ? '切换纯白主题' : '切换纯黑主题'} onClick={toggleTheme}>
+          <button className="btn btn-sm btn-outline" title="立即锁定服务器数据并清除内存密钥，下次需重新输入数字口令" onClick={gateLock}><KeyRound size={13} /> 锁定访问</button>
+          <button className="btn btn-ghost btn-sm" title={theme === 'dark' ? '切换白色皮肤' : '切换黑色皮肤'} onClick={toggleTheme}>
             {theme === 'dark' ? <Moon size={15} /> : <Sun size={15} />}
           </button>
           <button className={`btn btn-ghost btn-sm ${page === 'settings' ? 'active' : ''}`} title="API 与系统设置" onClick={() => navigate('settings')}><SettingsIcon size={15} /></button>

@@ -45,10 +45,8 @@ function parseCandles(rows: any[]): KLineData[] {
 }
 
 function chartStyles(theme: 'dark' | 'light') {
-  const bg = theme === 'dark' ? '#121212' : '#ffffff';
-  const up = theme === 'dark' ? '#f2f2f2' : '#111111';
-  const downBody = bg;
-  const border = theme === 'dark' ? '#b8b8b8' : '#111111';
+  const up = theme === 'dark' ? '#0ecb81' : '#0ba563';
+  const down = theme === 'dark' ? '#f6465d' : '#e03131';
   const axisText = theme === 'dark' ? '#9a9a9a' : '#666666';
   const gridLine = theme === 'dark' ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.06)';
   return {
@@ -60,19 +58,19 @@ function chartStyles(theme: 'dark' | 'light') {
     candle: {
       bar: {
         upColor: up,
-        downColor: downBody,
+        downColor: down,
         noChangeColor: axisText,
         upBorderColor: up,
-        downBorderColor: border,
+        downBorderColor: down,
         noChangeBorderColor: axisText,
         upWickColor: up,
-        downWickColor: border,
+        downWickColor: down,
         noChangeWickColor: axisText,
       },
       priceMark: {
         high: { color: axisText },
         low: { color: axisText },
-        last: { upColor: up, downColor: border },
+        last: { upColor: up, downColor: down },
       },
       tooltip: {
         showRule: 'always' as const,
@@ -81,15 +79,15 @@ function chartStyles(theme: 'dark' | 'light') {
     },
     indicator: {
       lines: [
-        { color: theme === 'dark' ? '#f0f0f0' : '#111111', size: 1 },
-        { color: theme === 'dark' ? '#9c9c9c' : '#555555', size: 1 },
-        { color: theme === 'dark' ? '#666666' : '#888888', size: 1 },
-        { color: theme === 'dark' ? '#c8c8c8' : '#333333', size: 1 },
+        { color: theme === 'dark' ? '#f0f0f0' : '#222222', size: 1 },
+        { color: theme === 'dark' ? '#a8a8a8' : '#666666', size: 1 },
+        { color: theme === 'dark' ? '#707070' : '#999999', size: 1 },
+        { color: theme === 'dark' ? '#c8c8c8' : '#444444', size: 1 },
       ] as any,
       bars: [
-        { upColor: theme === 'dark' ? 'rgba(242,242,242,0.75)' : 'rgba(0,0,0,0.75)', downColor: 'rgba(130,130,140,0.45)', noChangeColor: axisText },
+        { upColor: theme === 'dark' ? 'rgba(14,203,129,0.65)' : 'rgba(11,165,99,0.55)', downColor: theme === 'dark' ? 'rgba(246,70,93,0.65)' : 'rgba(224,49,49,0.55)', noChangeColor: axisText },
       ] as any,
-      ohlc: { upColor: up, downColor: downBody, noChangeColor: axisText },
+      ohlc: { upColor: up, downColor: down, noChangeColor: axisText },
       lastValueMark: { show: false },
     },
     xAxis: {
@@ -352,7 +350,7 @@ export const CandleChart = React.memo(function CandleChart({
             <button key={b.bar} className={`bar-btn ${bar === b.bar ? 'active' : ''}`} onClick={() => setBar(b.bar)}>{b.label}</button>
           ))}
           <span className="txt-3" style={{ margin: '0 3px' }}>|</span>
-          <button className={`bar-btn ${styleMode === 'candle' ? 'active' : ''}`} onClick={() => setStyleMode('candle')} title="黑白蜡烛（阳线实心/阴线空心）">K线</button>
+          <button className={`bar-btn ${styleMode === 'candle' ? 'active' : ''}`} onClick={() => setStyleMode('candle')} title="交易所蜡烛图（红绿涨跌）">K线</button>
           <button className={`bar-btn ${styleMode === 'area' ? 'active' : ''}`} onClick={() => setStyleMode('area')}>折线</button>
         </div>
         <div className="flex gap4 nowrap">

@@ -485,26 +485,24 @@ export function OrderTicket({ instId, pickedPrice }: { instId: string; pickedPri
       )}
 
       <div className="seg mb12" style={{ width: '100%', display: 'flex' }}>
-        <button className={`seg-btn grow ${side === 'buy' ? 'active' : ''}`} style={{ textAlign: 'center', padding: '8px 0' }} onClick={() => setSide('buy')}>
+        <button className={`seg-btn grow ${side === 'buy' ? 'seg-buy-active' : ''}`} style={{ textAlign: 'center', padding: '8px 0' }} onClick={() => setSide('buy')}>
           {isSwap ? '做多方向' : '买入方向'}
         </button>
-        <button className={`seg-btn grow ${side === 'sell' ? 'active' : ''}`} style={{ textAlign: 'center', padding: '8px 0' }} onClick={() => setSide('sell')}>
+        <button className={`seg-btn grow ${side === 'sell' ? 'seg-sell-active' : ''}`} style={{ textAlign: 'center', padding: '8px 0' }} onClick={() => setSide('sell')}>
           {isSwap ? '做空方向' : '卖出方向'}
         </button>
       </div>
 
       <div className="flex gap8">
         <button
-          className={`btn btn-lg ${side === 'buy' ? 'side-buy-btn' : ''}`}
-          style={side !== 'buy' ? { background: 'transparent', color: 'var(--text-1)', border: '1.5px solid var(--text-1)' } : undefined}
+          className="btn btn-lg side-buy-btn"
           disabled={busy || Boolean(tradeSideBlockReason({ type, side: 'buy', acctLv: config?.acctLv || '', accountReady, spotBaseAvailable: baseBalance, base: ins?.base || '' }))}
           onClick={() => submit('buy')}
         >
           {busy ? '提交中…' : `${tradeSideVerb(type, 'buy')}`}
         </button>
         <button
-          className={`btn btn-lg ${side === 'sell' ? 'side-sell-btn' : ''}`}
-          style={side !== 'sell' ? { background: 'transparent', color: 'var(--text-1)', border: '1px solid var(--line-strong)' } : undefined}
+          className="btn btn-lg side-sell-btn"
           disabled={busy || Boolean(tradeSideBlockReason({ type, side: 'sell', acctLv: config?.acctLv || '', accountReady, spotBaseAvailable: baseBalance, base: ins?.base || '' }))}
           onClick={() => submit('sell')}
         >

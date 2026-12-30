@@ -150,9 +150,9 @@ export function TpSlSummaryBox({
   if (compact) {
     return (
       <div onClick={onOpen} style={{ cursor: 'pointer', fontSize: 11.5, lineHeight: 1.45 }} title="点击修改/撤销止盈止损">
-        <div className="flex gap4 wrap"><span className="tag tag-solid">TP</span><span className="num">{info.tpPrices.map((p) => fmtPrice(p, dec)).join('/') || '--'}</span></div>
+        <div className="flex gap4 wrap"><span className="tag tag-buy">TP</span><span className="num">{info.tpPrices.map((p) => fmtPrice(p, dec)).join('/') || '--'}</span></div>
         <div className="muted num">{fmtPnlPair(info.tpPnl, info.tpReturnPct)}</div>
-        <div className="flex gap4 wrap mt4"><span className="tag tag-outline">SL</span><span className="num">{info.slPrices.map((p) => fmtPrice(p, dec)).join('/') || '--'}</span></div>
+        <div className="flex gap4 wrap mt4"><span className="tag tag-sell">SL</span><span className="num">{info.slPrices.map((p) => fmtPrice(p, dec)).join('/') || '--'}</span></div>
         <div className="muted num">{fmtPnlPair(info.slPnl, info.slReturnPct)}</div>
         <div className="txt-3" style={{ fontSize: 10.5 }}>{info.triggerTypeLabel} · {info.stateLabel}{info.count > 1 ? ` (${info.count}单)` : ''}</div>
       </div>
@@ -163,12 +163,12 @@ export function TpSlSummaryBox({
     <div className="tpsl-box">
       <div className="flex gap16 wrap">
         <div>
-          <div className="flex gap6 mb4"><span className="tag tag-solid">止盈 TP</span><strong className="num-strong" style={{ fontSize: 14 }}>{info.tpPrices.length ? info.tpPrices.map((p) => fmtPrice(p, dec)).join(' / ') : '未设置止盈价'}</strong></div>
+          <div className="flex gap6 mb4"><span className="tag tag-buy">止盈 TP</span><strong className="num-strong" style={{ fontSize: 14, color: 'var(--up)' }}>{info.tpPrices.length ? info.tpPrices.map((p) => fmtPrice(p, dec)).join(' / ') : '未设置止盈价'}</strong></div>
           <div className="hint">触发后预估盈亏：<strong className="num-strong">{fmtPnlPair(info.tpPnl, info.tpReturnPct)}</strong></div>
         </div>
         <div style={{ borderLeft: '1px solid var(--line-strong)', paddingLeft: 16 }}>
-          <div className="flex gap6 mb4"><span className="tag tag-outline">止损 SL</span><strong className="num-strong" style={{ fontSize: 14 }}>{info.slPrices.length ? info.slPrices.map((p) => fmtPrice(p, dec)).join(' / ') : '未设置止损价'}</strong></div>
-          <div className="hint">触发后预估盈亏：<strong className="num-strong">{fmtPnlPair(info.slPnl, info.slReturnPct)}</strong></div>
+          <div className="flex gap6 mb4"><span className="tag tag-sell">止损 SL</span><strong className="num-strong" style={{ fontSize: 14, color: 'var(--down)' }}>{info.slPrices.length ? info.slPrices.map((p) => fmtPrice(p, dec)).join(' / ') : '未设置止损价'}</strong></div>
+          <div className="hint">触发后预估盈亏：<strong className="num-strong" style={{ color: info.slPnl === null ? undefined : info.slPnl >= 0 ? 'var(--up)' : 'var(--down)' }}>{fmtPnlPair(info.slPnl, info.slReturnPct)}</strong></div>
         </div>
       </div>
       <div className="flex gap8">

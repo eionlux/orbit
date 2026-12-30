@@ -110,7 +110,7 @@ export function HomePage() {
                     <tr key={id} style={{ cursor: 'pointer' }} onClick={() => { setSelectedInstId(id); navigate('trade', { instId: id }); }}>
                       <td><strong>{shortInst(id)}</strong> {id.endsWith('-SWAP') && <span className="tag tag-muted">永续</span>}</td>
                       <td className="price">{fmtPrice(t?.last, ins?.priceDecimals ?? 2)}</td>
-                      <td className="price">{fmtPct(c)}</td>
+                      <td className={`price ${Math.abs(c) < 0.005 ? 'txt-3' : c > 0 ? 'up-txt' : 'down-txt'}`}>{fmtPct(c)}</td>
                     </tr>
                   );
                 })}
@@ -134,7 +134,7 @@ export function HomePage() {
                   <div key={m.instId} style={{ cursor: 'pointer' }} onClick={() => navigate('trade', { instId: m.instId })}>
                     <div style={{ fontWeight: 700 }}>{m.base}</div>
                     <div className="price" style={{ fontSize: 12 }}>{fmtPrice(t?.last, m.priceDecimals)}</div>
-                    <div className="price muted" style={{ fontSize: 11 }}>{moverTab === 'vol' ? `额 ${fmtCompact(t?.volCcy24h)}` : fmtPct(c)}</div>
+                    <div className={`price ${moverTab === 'vol' || Math.abs(c) < 0.005 ? 'muted' : c > 0 ? 'up-txt' : 'down-txt'}`} style={{ fontSize: 11 }}>{moverTab === 'vol' ? `额 ${fmtCompact(t?.volCcy24h)}` : fmtPct(c)}</div>
                   </div>
                 );
               })}

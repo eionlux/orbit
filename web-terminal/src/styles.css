@@ -2,13 +2,13 @@
 :root[data-theme='dark'] {
   --bg-page: #0a0a0a;
   --bg-panel: #121212;
-  --bg-panel-2: #181818;
-  --bg-hover: #202020;
+  --bg-panel-2: #1a1a1a;
+  --bg-hover: #222222;
   --bg-input: #0d0d0d;
-  --bg-active: #272727;
+  --bg-active: #262626;
   --bg-header: #121212;
-  --line: #232323;
-  --line-strong: #353535;
+  --line: #242424;
+  --line-strong: #363636;
   --text-1: #f3f3f3;
   --text-2: #a2a2a2;
   --text-3: #6c6c6c;
@@ -16,8 +16,18 @@
   --btn-primary-bg: #f2f2f2;
   --btn-primary-fg: #0b0b0b;
   --btn-primary-hover: #d8d8d8;
-  --depth-bid: rgba(255, 255, 255, 0.11);
-  --depth-ask: rgba(255, 255, 255, 0.085);
+  --up: #0ecb81;
+  --down: #f6465d;
+  --up-soft: rgba(14, 203, 129, 0.13);
+  --down-soft: rgba(246, 70, 93, 0.13);
+  --btn-buy-bg: #0ecb81;
+  --btn-buy-fg: #04170d;
+  --btn-buy-hover: #2cdb95;
+  --btn-sell-bg: #f6465d;
+  --btn-sell-fg: #ffffff;
+  --btn-sell-hover: #ff5d70;
+  --depth-bid: rgba(14, 203, 129, 0.14);
+  --depth-ask: rgba(246, 70, 93, 0.14);
   --chart-bg: #121212;
   --shadow-modal: rgba(0, 0, 0, 0.72);
   --overlay: rgba(0, 0, 0, 0.62);
@@ -25,15 +35,15 @@
 }
 
 :root[data-theme='light'] {
-  --bg-page: #f4f4f4;
+  --bg-page: #f4f5f6;
   --bg-panel: #ffffff;
-  --bg-panel-2: #f7f7f7;
-  --bg-hover: #f0f0f2;
+  --bg-panel-2: #f7f8f9;
+  --bg-hover: #f0f1f2;
   --bg-input: #ffffff;
-  --bg-active: #eaeaea;
+  --bg-active: #e9eaec;
   --bg-header: #ffffff;
-  --line: #e5e5e5;
-  --line-strong: #cfcfcf;
+  --line: #e5e6e8;
+  --line-strong: #cfd2d6;
   --text-1: #111111;
   --text-2: #555555;
   --text-3: #888888;
@@ -41,8 +51,18 @@
   --btn-primary-bg: #111111;
   --btn-primary-fg: #ffffff;
   --btn-primary-hover: #2e2e2e;
-  --depth-bid: rgba(0, 0, 0, 0.08);
-  --depth-ask: rgba(0, 0, 0, 0.07);
+  --up: #0ba563;
+  --down: #e03131;
+  --up-soft: rgba(11, 165, 99, 0.1);
+  --down-soft: rgba(224, 49, 49, 0.1);
+  --btn-buy-bg: #0ba563;
+  --btn-buy-fg: #ffffff;
+  --btn-buy-hover: #099456;
+  --btn-sell-bg: #e03131;
+  --btn-sell-fg: #ffffff;
+  --btn-sell-hover: #c92a2a;
+  --depth-bid: rgba(11, 165, 99, 0.12);
+  --depth-ask: rgba(224, 49, 49, 0.11);
   --chart-bg: #ffffff;
   --shadow-modal: rgba(0, 0, 0, 0.22);
   --overlay: rgba(20, 20, 24, 0.35);
@@ -79,8 +99,10 @@ a { color: inherit; text-decoration: none; }
 .txt-1 { color: var(--text-1); }
 .txt-2 { color: var(--text-2); }
 .txt-3 { color: var(--text-3); }
-.txt-pos { color: var(--text-1); }
-.txt-neg { color: var(--text-3); }
+.txt-pos { color: var(--up); }
+.txt-neg { color: var(--down); }
+.up-txt { color: var(--up) !important; }
+.down-txt { color: var(--down) !important; }
 .flex { display: flex; align-items: center; }
 .between { display: flex; align-items: center; justify-content: space-between; }
 .gap4 { gap: 4px; } .gap6 { gap: 6px; } .gap8 { gap: 8px; } .gap12 { gap: 12px; } .gap16 { gap: 16px; }
@@ -153,17 +175,19 @@ a { color: inherit; text-decoration: none; }
   border: 1.5px solid var(--text-1); font-weight: 700;
 }
 
-/* Buy/Sell monochrome semantics: Buy = solid; Sell = outlined/striped */
+/* Buy/Sell exchange semantics: buy green, sell red */
 .side-buy-btn {
-  background: var(--btn-primary-bg); color: var(--btn-primary-fg); border: 1px solid var(--btn-primary-bg);
+  background: var(--btn-buy-bg); color: var(--btn-buy-fg); border: 1px solid var(--btn-buy-bg);
   font-weight: 700;
 }
-.side-buy-btn:hover:not(:disabled) { background: var(--btn-primary-hover); border-color: var(--btn-primary-hover); }
+.side-buy-btn:hover:not(:disabled) { background: var(--btn-buy-hover); border-color: var(--btn-buy-hover); }
 .side-sell-btn {
-  background: transparent; color: var(--text-1); border: 1.5px solid var(--text-1);
+  background: var(--btn-sell-bg); color: var(--btn-sell-fg); border: 1px solid var(--btn-sell-bg);
   font-weight: 700;
 }
-.side-sell-btn:hover:not(:disabled) { background: var(--bg-hover); }
+.side-sell-btn:hover:not(:disabled) { background: var(--btn-sell-hover); border-color: var(--btn-sell-hover); }
+.seg-buy-active { background: var(--btn-buy-bg) !important; color: var(--btn-buy-fg) !important; }
+.seg-sell-active { background: var(--btn-sell-bg) !important; color: var(--btn-sell-fg) !important; }
 
 /* Segmented tabs */
 .seg {
@@ -211,6 +235,8 @@ a { color: inherit; text-decoration: none; }
 .tag-solid { background: var(--text-1); color: var(--bg-panel); }
 .tag-outline { background: transparent; color: var(--text-1); border: 1px solid var(--text-2); }
 .tag-muted { background: var(--bg-active); color: var(--text-2); }
+.tag-buy { background: var(--up-soft); color: var(--up); }
+.tag-sell { background: var(--down-soft); color: var(--down); }
 
 /* Inputs */
 .field-label { display: block; font-size: 12px; color: var(--text-2); margin-bottom: 5px; }
@@ -289,8 +315,23 @@ table.table tbody tr:last-child td { border-bottom: none; }
 /* Empty / loading / error states */
 .state-box { padding: 32px 16px; text-align: center; color: var(--text-3); font-size: 12.5px; }
 .error-banner {
-  background: var(--bg-panel-2); border: 1px solid var(--text-2); border-left: 4px solid var(--text-1);
+  background: var(--bg-panel-2); border: 1px solid var(--line-strong); border-left: 4px solid var(--down);
   padding: 10px 14px; border-radius: 5px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+}
+
+/* Numeric passcode gate screen */
+.gate-wrap {
+  min-height: 100vh; display: flex; align-items: center; justify-content: center;
+  background: var(--bg-page); padding: 20px; position: relative;
+}
+.gate-theme-btn { position: absolute; top: 18px; right: 20px; }
+.gate-card {
+  width: 100%; max-width: 390px; background: var(--bg-panel); border: 1px solid var(--line-strong);
+  border-radius: 12px; padding: 30px 28px 26px; box-shadow: 0 24px 64px var(--shadow-modal);
+}
+.gate-input {
+  text-align: center; font-size: 22px; letter-spacing: 8px; font-weight: 700;
+  padding: 12px 12px !important; font-family: 'JetBrains Mono', Consolas, monospace;
 }
 
 /* Pro Terminal Layout */
@@ -342,14 +383,14 @@ table.table tbody tr:last-child td { border-bottom: none; }
 .book-row { cursor: pointer; height: 22px; line-height: 22px; font-family: 'JetBrains Mono', Consolas, monospace; }
 .book-row:hover { background: var(--bg-hover); }
 .depth-bar { position: absolute; right: 0; top: 0; bottom: 0; pointer-events: none; z-index: 0; }
-.depth-ask { background: repeating-linear-gradient(90deg, rgba(160,160,160,0.13) 0, rgba(160,160,160,0.13) 4px, transparent 4px, transparent 7px); }
+.depth-ask { background: var(--depth-ask); }
 .depth-bid { background: var(--depth-bid); }
 .book-row > span { position: relative; z-index: 1; text-align: right; }
 .book-row > span:first-child { text-align: left; }
 .book-mid { padding: 8px 10px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); margin: 3px 0; }
 .ratio-track { display: flex; height: 4px; border-radius: 2px; overflow: hidden; background: var(--bg-active); margin: 4px 10px 6px; }
-.ratio-bid { background: var(--text-1); }
-.ratio-ask { background: repeating-linear-gradient(45deg, var(--text-3) 0 2px, transparent 2px 4px); }
+.ratio-bid { background: var(--up); }
+.ratio-ask { background: var(--down); }
 
 /* Ticket */
 .ticket-body { padding: 12px 14px 20px; }

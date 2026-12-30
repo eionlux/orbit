@@ -76,7 +76,7 @@ export function MarketsPage() {
       <div className="between wrap mb16">
         <div>
           <h1 className="page-title">行情中心</h1>
-          <div className="muted">实时行情与完整筛选 · 涨跌颜色采用纯黑白灰阶与箭头符号区分（白实涨 / 灰跌 / 平盘灰）</div>
+          <div className="muted">实时行情与完整筛选 · 绿色上涨 / 红色下跌 / 平盘灰色显示</div>
         </div>
         <div className="flex gap8">
           <div className="seg">
@@ -190,7 +190,7 @@ export function MarketsPage() {
                     <td className="price txt-2">{fmtPrice(t?.low24h, ins.priceDecimals)}</td>
                     <td className="price">{ins.quote === 'USDT' ? fmtCompact(t?.volCcy24h) : '≈' + fmtCompact(turnoverInUsdt(ins.quote, t?.volCcy24h || 0, tickers))}</td>
                     <td>
-                      <span className="price" style={{ fontWeight: flat ? 400 : 700, color: flat ? 'var(--text-3)' : 'var(--text-1)' }} title={flat ? '平盘（涨跌幅接近 0，统一灰色）' : pct > 0 ? '24H上涨' : '24H下跌'}>
+                      <span className="price" style={{ fontWeight: flat ? 400 : 700, color: flat ? 'var(--text-3)' : pct > 0 ? 'var(--up)' : 'var(--down)' }} title={flat ? '平盘' : pct > 0 ? '24H上涨' : '24H下跌'}>
                         {flat ? '0.00%' : `${pct > 0 ? '▲ +' : '▼ -'}${Math.abs(pct).toFixed(2)}%`}
                       </span>
                     </td>

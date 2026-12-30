@@ -96,7 +96,7 @@ export function SettingsPage() {
   return (
     <div className="page-wrap" style={{ maxWidth: 1180 }}>
       <div className="between wrap mb16">
-        <div><h1 className="page-title">设置与 API 保险库</h1><div className="muted">本地 Web Crypto 加密存储，多账户切换，纯黑白主题与网络诊断</div></div>
+        <div><h1 className="page-title">设置与 API 保险库</h1><div className="muted">本地 Web Crypto 加密存储，多账户切换，黑色/白色皮肤切换与网络诊断</div></div>
         <button className="btn" onClick={toggleTheme}>{theme === 'dark' ? '切换为纯白主题' : '切换为纯黑主题'}</button>
       </div>
 

@@ -145,7 +145,7 @@ export function TradePage() {
                     </div>
                   </div>
                   <div className="price" style={{ textAlign: 'right', fontWeight: 600 }}>{fmtPrice(t?.last, s.priceDecimals)}</div>
-                  <div className={`price ${Math.abs(c) < 0.005 ? 'txt-3' : c > 0 ? 'txt-1' : 'txt-2'}`} style={{ textAlign: 'right', fontWeight: Math.abs(c) < 0.005 ? 400 : 600 }}>
+                  <div className={`price ${Math.abs(c) < 0.005 ? 'txt-3' : c > 0 ? 'up-txt' : 'down-txt'}`} style={{ textAlign: 'right', fontWeight: Math.abs(c) < 0.005 ? 400 : 600 }}>
                     {Math.abs(c) < 0.005 ? '0.00%' : `${c > 0 ? '+' : ''}${c.toFixed(2)}%`}
                   </div>
                 </div>
@@ -172,7 +172,7 @@ export function TradePage() {
 
             <div>
               <div className="inst-last price" style={{ color: 'var(--text-1)' }}>{last > 0 ? fmtPrice(last, tickDec) : '--'}</div>
-              <div className={`price ${flat ? 'txt-3' : chg > 0 ? 'txt-1' : 'txt-2'}`} style={{ fontWeight: 700 }}>
+              <div className={`price ${flat ? 'txt-3' : chg > 0 ? 'up-txt' : 'down-txt'}`} style={{ fontWeight: 700 }}>
                 {flat ? '0.00%（平盘）' : `${chg > 0 ? '▲ +' : '▼ -'}${Math.abs(chg).toFixed(2)}%`}
               </div>
             </div>
@@ -227,7 +227,7 @@ export function TradePage() {
                         <tr key={o.ordId}>
                           <td className="muted">{timeStr(o.cTime)}</td>
                           <td><button className="btn btn-ghost btn-xs" style={{ fontWeight: 700 }} onClick={() => setSelectedInstId(o.instId)}>{shortInst(o.instId)}</button></td>
-                          <td><span className={`tag ${o.side === 'buy' ? 'tag-solid' : 'tag-outline'}`}>{o.side === 'buy' ? '买入/做多' : '卖出/做空'}</span> <span className="muted">{o.ordType === 'market' ? '市价' : '限价'}</span></td>
+                          <td><span className={`tag ${o.side === 'buy' ? 'tag-buy' : 'tag-sell'}`}>{o.side === 'buy' ? '买入/做多' : '卖出/做空'}</span> <span className="muted">{o.ordType === 'market' ? '市价' : '限价'}</span></td>
                           <td className="price">{o.px ? fmtPrice(o.px, instruments[o.instId]?.priceDecimals) : '市价'}</td>
                           <td className="num">{fmtQty(o.sz, 8)}</td>
                           <td className="num">{fmtQty(o.accFillSz || '0', 8)}</td>
@@ -260,7 +260,7 @@ export function TradePage() {
                               <div className="pos-title-wrap">
                                 <button className="btn btn-ghost btn-xs" style={{ fontWeight: 800, padding: '0 3px' }} onClick={() => setSelectedInstId(p.instId)}>{shortInst(p.instId)}</button>
                                 <span className="tag tag-muted">{p.instType === 'SPOT' ? '现货杠杆' : '永续'}</span>
-                                <span className={long ? 'tag tag-solid' : 'tag tag-outline'}>{long ? '多' : '空'}</span>
+                                <span className={long ? 'tag tag-buy' : 'tag tag-sell'}>{long ? '多' : '空'}</span>
                                 <span className="tag tag-muted">{fmtQty(p.lever, 0)}x</span>
                               </div>
                             </td>
@@ -269,8 +269,8 @@ export function TradePage() {
                             <td className="price">{fmtPrice(p.markPx || tickers[p.instId]?.last, dec)}</td>
                             <td className="price">{p.liqPx > 0 ? fmtPrice(p.liqPx, dec) : '--'}</td>
                             <td>
-                              <div className="num-strong" style={{ fontWeight: flatUpl ? 400 : 700 }}>{flatUpl ? '0.00' : fmtSignedMoney(p.upl)} USD</div>
-                              <div className="muted" style={{ fontSize: 11 }}>保证金收益率 {flatUpl ? '0.00%' : fmtPct(roe)}</div>
+                              <div className="num-strong" style={{ fontWeight: flatUpl ? 400 : 700, color: flatUpl ? 'var(--text-2)' : p.upl >= 0 ? 'var(--up)' : 'var(--down)' }}>{flatUpl ? '0.00' : fmtSignedMoney(p.upl)} USD</div>
+                              <div className="muted" style={{ fontSize: 11, color: flatUpl ? undefined : p.upl >= 0 ? 'var(--up)' : 'var(--down)' }}>保证金收益率 {flatUpl ? '0.00%' : fmtPct(roe)}</div>
                             </td>
                             <td><TpSlSummaryBox pos={p} compact onOpen={() => setTpSlTarget({ instId: p.instId, pos: p })} /></td>
                             <td>
@@ -294,7 +294,7 @@ export function TradePage() {
                       {filteredAlgos.map((a) => (
                         <tr key={a.algoId}>
                           <td><div className="muted" style={{ fontSize: 11 }}>{timeStr(a.cTime)}</div><strong>{shortInst(a.instId)}</strong></td>
-                          <td><span className={`tag ${a.side === 'buy' ? 'tag-solid' : 'tag-outline'}`}>{a.side === 'buy' ? '买/多' : '卖/空'}</span></td>
+                          <td><span className={`tag ${a.side === 'buy' ? 'tag-buy' : 'tag-sell'}`}>{a.side === 'buy' ? '买/多' : '卖/空'}</span></td>
                           <td>{a.ordType === 'conditional' || a.ordType === 'oco' ? '止盈止损' : a.ordType === 'trigger' ? '计划委托' : a.ordType}</td>
                           <td className="num">{a.sz || (a.closeFraction ? `${Number(a.closeFraction) * 100}%` : '--')}</td>
                           <td className="num">{a.tpTriggerPx ? `${a.tpTriggerPx} / ${a.tpOrdPx === '-1' ? '市价' : a.tpOrdPx || '--'}` : '--'}</td>
@@ -318,7 +318,7 @@ export function TradePage() {
                         <tr key={o.ordId}>
                           <td className="muted">{timeStr(o.cTime)}</td>
                           <td className="num-strong">{shortInst(o.instId)}</td>
-                          <td><span className={`tag ${o.side === 'buy' ? 'tag-solid' : 'tag-outline'}`}>{o.side === 'buy' ? '买' : '卖'}</span> <span className="muted">{o.ordType === 'market' ? '市价' : '限价'}</span></td>
+                          <td><span className={`tag ${o.side === 'buy' ? 'tag-buy' : 'tag-sell'}`}>{o.side === 'buy' ? '买' : '卖'}</span> <span className="muted">{o.ordType === 'market' ? '市价' : '限价'}</span></td>
                           <td className="price">{o.px ? fmtPrice(o.px, instruments[o.instId]?.priceDecimals) : '--'}</td>
                           <td className="price">{o.avgPx ? fmtPrice(o.avgPx, instruments[o.instId]?.priceDecimals) : '--'}</td>
                           <td className="num">{fmtQty(o.sz, 8)}</td>
@@ -338,7 +338,7 @@ export function TradePage() {
                         <tr key={f.tradeId}>
                           <td className="muted">{timeStr(f.ts)}</td>
                           <td className="num-strong">{shortInst(f.instId)}</td>
-                          <td><span className={`tag ${f.side === 'buy' ? 'tag-solid' : 'tag-outline'}`}>{f.side === 'buy' ? '买入' : '卖出'}</span></td>
+                          <td><span className={`tag ${f.side === 'buy' ? 'tag-buy' : 'tag-sell'}`}>{f.side === 'buy' ? '买入' : '卖出'}</span></td>
                           <td className="price">{fmtPrice(f.fillPx, instruments[f.instId]?.priceDecimals)}</td>
                           <td className="num">{fmtQty(f.fillSz, 8)}</td>
                           <td className="num">{fmtQty(f.fee || '0', 8)} {f.feeCcy || ''}</td>
@@ -353,7 +353,7 @@ export function TradePage() {
         </div>
 
         <div className="book-col">
-          <OrderBook instId={selectedInstId} tickSz={ins?.tickSz || '0.01'} lastPrice={ticker?.last || 0} onPickPrice={(px) => setPickedPrice({ px, nonce: Date.now() })} />
+          <OrderBook instId={selectedInstId} tickSz={ins?.tickSz || '0.01'} lastPrice={ticker?.last || 0} open24h={ticker?.open24h || 0} onPickPrice={(px) => setPickedPrice({ px, nonce: Date.now() })} />
         </div>
         <div className="ticket-col">
           <OrderTicket instId={selectedInstId} pickedPrice={pickedPrice} />

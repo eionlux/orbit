@@ -156,7 +156,7 @@ export function PositionsPage() {
                       <div className="pos-title-wrap">
                         <button className="btn btn-ghost pos-inst-name" style={{ padding: '0 4px' }} onClick={() => navigate('trade', { instId: p.instId })}>{shortInst(p.instId)}</button>
                         <span className="tag tag-muted">{p.instType === 'SPOT' || !p.instId.endsWith('-SWAP') ? '现货杠杆' : '永续'}</span>
-                        <span className={long ? 'tag tag-solid' : 'tag tag-outline'}>{long ? '多' : '空'} {p.lever}x</span>
+                        <span className={long ? 'tag tag-buy' : 'tag tag-sell'}>{long ? '多' : '空'} {p.lever}x</span>
                         <span className="tag tag-muted">{p.mgnMode === 'cross' ? '全仓' : p.mgnMode === 'isolated' ? '逐仓' : '现金'}</span>
                         {p.posSide !== 'net' && <span className="muted" style={{ fontSize: 11 }}>双向持仓（{p.posSide}）</span>}
                       </div>
@@ -179,8 +179,8 @@ export function PositionsPage() {
                       <div><div className="pos-metric-label">预估强平价 {liqDist !== null ? `（距当前 ${fmtPct(liqDist, 2, false)}）` : ''}</div><div className="pos-metric-val price">{p.liqPx > 0 ? fmtPrice(p.liqPx, dec) : '--'}</div></div>
                       <div>
                         <div className="pos-metric-label">未实现盈亏（USD）· 正负号与收益率一致</div>
-                        <div className="pos-metric-val price" style={{ fontWeight: flat ? 500 : 800, color: flat ? 'var(--text-2)' : 'var(--text-1)' }}>{flat ? '0.00' : fmtSignedMoney(p.upl)}</div>
-                        <div className="hint" style={{ fontSize: 11.5 }}>保证金收益率：<strong className="num-strong">{flat ? '0.00%' : fmtPct(roe)}</strong></div>
+                        <div className="pos-metric-val price" style={{ fontWeight: flat ? 500 : 800, color: flat ? 'var(--text-2)' : p.upl >= 0 ? 'var(--up)' : 'var(--down)' }}>{flat ? '0.00' : fmtSignedMoney(p.upl)}</div>
+                        <div className="hint" style={{ fontSize: 11.5 }}>保证金收益率：<strong className="num-strong" style={{ color: flat ? 'var(--text-2)' : p.upl >= 0 ? 'var(--up)' : 'var(--down)' }}>{flat ? '0.00%' : fmtPct(roe)}</strong></div>
                       </div>
                       <div><div className="pos-metric-label">占用保证金</div><div className="pos-metric-val price">${fmtMoney(p.margin)}</div></div>
                     </div>

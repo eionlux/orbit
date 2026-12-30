@@ -152,6 +152,10 @@ async function request<T = any>(
       if (!json || typeof json !== 'object') {
         throw new OkxException('OKX 返回格式异常', String(res.status));
       }
+      if (String(json.code) === 'GATE_LOCKED') {
+        try { window.dispatchEvent(new CustomEvent('orbit:gate-locked')); } catch { /* noop */ }
+        throw new OkxException('访问口令未解锁或会话已锁定', 'GATE_LOCKED');
+      }
       if (String(json.code) === '0') {
         // Order endpoints return HTTP 200 + code=0 but per-item sCode != 0
         const data = Array.isArray(json.data) ? json.data : [];
@@ -173,7 +177,7 @@ async function request<T = any>(
       lastErr = e;
       if (method === 'POST') throw e; // never auto-retry POST
       const isAbort = e instanceof Error && e.name === 'AbortError';
-      if (e instanceof OkxException && !['50013'].includes(e.code)) throw e;
+      if (e instanceof OkxException && e.code !== '50013') throw e;
       if (attempt + 1 < maxAttempts) {
         await new Promise((r) => setTimeout(r, isAbort ? 300 : 800));
       }

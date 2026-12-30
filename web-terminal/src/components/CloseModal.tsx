@@ -111,7 +111,7 @@ export function CloseModal({ pos, onClose }: { pos: Position | null; onClose: ()
       <div className="panel card-pad mb12" style={{ padding: 12, background: 'var(--bg-panel-2)' }}>
         <div className="flex gap6 wrap mb8">
           <strong>{pos.instId.replace('-SWAP', '')}</strong>
-          <span className={long ? 'tag tag-solid' : 'tag tag-outline'}>{long ? '多' : '空'} {pos.lever}x</span>
+          <span className={long ? 'tag tag-buy' : 'tag tag-sell'}>{long ? '多' : '空'} {pos.lever}x</span>
           <span className="tag tag-muted">{pos.mgnMode === 'cross' ? '全仓' : pos.mgnMode === 'isolated' ? '逐仓' : '现金'}</span>
         </div>
         <div className="between hint"><span>持仓量</span><span className="num">{fmtQty(absPos, 8)} {isSpot ? ins?.base : '张'}</span></div>
@@ -140,8 +140,8 @@ export function CloseModal({ pos, onClose }: { pos: Position | null; onClose: ()
       )}
 
       <div className="panel" style={{ padding: 12, background: 'var(--bg-panel-2)' }}>
-        <div className="between mb4"><span className="txt-2">预估平仓盈亏</span><strong className="num-strong">{pnl !== null ? `${fmtSignedMoney(pnl)} USD` : '--'}</strong></div>
-        <div className="between mb4"><span className="txt-2">保证金收益率（ROE）</span><strong className="num-strong">{roe !== null ? fmtPct(roe) : '--'}</strong></div>
+        <div className="between mb4"><span className="txt-2">预估平仓盈亏</span><strong className="num-strong" style={{ color: pnl === null ? undefined : pnl >= 0 ? 'var(--up)' : 'var(--down)' }}>{pnl !== null ? `${fmtSignedMoney(pnl)} USD` : '--'}</strong></div>
+        <div className="between mb4"><span className="txt-2">保证金收益率（ROE）</span><strong className="num-strong" style={{ color: roe === null ? undefined : roe >= 0 ? 'var(--up)' : 'var(--down)' }}>{roe !== null ? fmtPct(roe) : '--'}</strong></div>
         <div className="between"><span className="txt-2">预估平仓名义价值</span><span className="num-strong">{qty > 0 ? `${fmtMoney(qty * (ins?.contractValue || 1) * refPrice, 2)} ${ins?.quote || 'USDT'}` : '--'}</span></div>
       </div>
     </Modal>
