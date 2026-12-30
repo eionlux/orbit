@@ -1,5 +1,4 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { useApp } from '../state/AppContext';
 import { pubGet } from '../lib/okxClient';
 import { okxWs } from '../lib/wsClient';
 import { decimalsOfStep, fmtPrice, fmtQty, timeStr } from '../lib/format';
@@ -7,18 +6,19 @@ import { decimalsOfStep, fmtPrice, fmtQty, timeStr } from '../lib/format';
 interface Level { px: number; sz: number }
 interface TradeItem { tradeId: string; px: number; sz: number; side: string; ts: number }
 
-export function OrderBook({
+export const OrderBook = React.memo(function OrderBook({
   instId,
   tickSz,
+  lastPrice = 0,
   onPickPrice,
   embedded = false,
 }: {
   instId: string;
   tickSz: string;
+  lastPrice?: number;
   onPickPrice?: (px: string) => void;
   embedded?: boolean;
 }) {
-  const { tickers } = useApp();
   const [tab, setTab] = useState<'book' | 'trades'>('book');
   const [asks, setAsks] = useState<Level[]>([]);
   const [bids, setBids] = useState<Level[]>([]);
@@ -50,15 +50,17 @@ export function OrderBook({
         const rows = await pubGet<any>('/api/v5/market/books', { instId, sz: '50' });
         if (cancelled || !rows[0]) return;
         const parse = (arr: any[]): Level[] => arr.map((r) => ({ px: Number(r[0]), sz: Number(r[1]) })).filter((l) => l.px > 0);
-        setAsks(parse(rows[0].asks || []));
-        setBids(parse(rows[0].bids || []));
+        const newAsks = parse(rows[0].asks || []);
+        const newBids = parse(rows[0].bids || []);
+        setAsks((prev) => (sameLevels(prev, newAsks) ? prev : newAsks));
+        setBids((prev) => (sameLevels(prev, newBids) ? prev : newBids));
         setErr(null);
       } catch (e) {
         if (!cancelled) setErr(e instanceof Error ? e.message : '盘口加载失败');
       } finally {
         if (!cancelled) setLoading(false);
       }
-      if (!cancelled) timer = window.setTimeout(grabBook, 1000);
+      if (!cancelled) timer = window.setTimeout(grabBook, 1200);
     };
     grabBook();
 
@@ -67,17 +69,38 @@ export function OrderBook({
       setTrades(rows.map((r) => ({ tradeId: String(r.tradeId), px: Number(r.px), sz: Number(r.sz), side: String(r.side), ts: Number(r.ts) })));
     }).catch(() => {});
 
+    // Buffer incoming WS trades and flush at most once per 250ms (prevents render storms)
+    const tradeBuf: TradeItem[] = [];
+    let tradeTimer: number | null = null;
+    const flushTrades = () => {
+      tradeTimer = null;
+      if (cancelled || tradeBuf.length === 0) return;
+      const batch = tradeBuf.splice(0, tradeBuf.length);
+      setTrades((prev) => {
+        const seen = new Set(prev.map((p) => p.tradeId));
+        const fresh: TradeItem[] = [];
+        for (const t of batch) {
+          if (!seen.has(t.tradeId)) { seen.add(t.tradeId); fresh.push(t); }
+        }
+        if (fresh.length === 0) return prev;
+        return [...fresh, ...prev].slice(0, 50);
+      });
+    };
+
     const unsub = okxWs.subscribe('trades', instId, (_arg, data) => {
       if (!data || !data.length) return;
       const mapped: TradeItem[] = data.map((r: any) => ({ tradeId: String(r.tradeId), px: Number(r.px), sz: Number(r.sz), side: String(r.side), ts: Number(r.ts) })).reverse();
-      setTrades((prev) => {
-        const seen = new Set(prev.map((p) => p.tradeId));
-        const fresh = mapped.filter((m) => !seen.has(m.tradeId));
-        return [...fresh, ...prev].slice(0, 50);
-      });
+      tradeBuf.push(...mapped);
+      if (tradeBuf.length > 200) tradeBuf.splice(0, tradeBuf.length - 200);
+      if (tradeTimer === null) tradeTimer = window.setTimeout(flushTrades, 250);
     });
 
-    return () => { cancelled = true; if (timer) clearTimeout(timer); unsub(); };
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+      if (tradeTimer !== null) clearTimeout(tradeTimer);
+      unsub();
+    };
   }, [instId]);
 
   const aggregated = useMemo(() => {
@@ -113,7 +136,7 @@ export function OrderBook({
     return [...aggregated.asksCum].sort((a, b) => b.px - a.px);
   }, [aggregated]);
 
-  const last = tickers[instId]?.last || 0;
+  const last = lastPrice || 0;
   const bestAsk = asks[0]?.px || 0;
   const bestBid = bids[0]?.px || 0;
   const spread = bestAsk > 0 && bestBid > 0 ? bestAsk - bestBid : 0;
@@ -209,6 +232,14 @@ export function OrderBook({
       )}
     </div>
   );
+});
+
+function sameLevels(a: Level[], b: Level[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i].px !== b[i].px || a[i].sz !== b[i].sz) return false;
+  }
+  return true;
 }
 
 function fmtFixedPlain(v: number, dec: number): string {

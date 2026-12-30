@@ -8,7 +8,7 @@ import { Modal } from '../components/Modal';
 import { TpSlModal, TpSlTarget } from '../components/TpSlModal';
 import { CloseModal } from '../components/CloseModal';
 import { AmendOrderModal, cancelOrderById, executeReverse, TpSlSummaryBox } from '../components/OrderActions';
-import { changePct, decimalsOfStep, fmtMoney, fmtPct, fmtPrice, fmtQty, fmtSignedMoney, shortInst, timeStr } from '../lib/format';
+import { changePct, decimalsOfStep, fmtMoney, fmtPct, fmtPrice, fmtQty, fmtSignedMoney, shortInst, timeStr, turnoverInUsdt } from '../lib/format';
 import { privPost } from '../lib/okxClient';
 import { AlgoOrder, OrderRec, Position } from '../types';
 
@@ -50,7 +50,7 @@ export function TradePage() {
     }).filter((i) => !q || i.instId.includes(q) || i.base.includes(q));
     filtered.sort((a, b) => {
       if (symSort === 'chg') return changePct(tickers[b.instId]?.last || 0, tickers[b.instId]?.open24h || 0) - changePct(tickers[a.instId]?.last || 0, tickers[a.instId]?.open24h || 0);
-      return (tickers[b.instId]?.volCcy24h || 0) - (tickers[a.instId]?.volCcy24h || 0);
+      return turnoverInUsdt(b.quote, tickers[b.instId]?.volCcy24h || 0, tickers) - turnoverInUsdt(a.quote, tickers[a.instId]?.volCcy24h || 0, tickers);
     });
     return filtered.slice(0, 250);
   }, [instruments, symTab, symSearch, symSort, watchlist, tickers]);
@@ -191,7 +191,7 @@ export function TradePage() {
             </div>
           </div>
 
-          <CandleChart instId={selectedInstId} tickSz={ins?.tickSz || '0.01'} />
+          <CandleChart instId={selectedInstId} tickSz={ins?.tickSz || '0.01'} theme={app.theme} />
 
           {/* Bottom account panel */}
           <div className="bottom-panel">
@@ -353,7 +353,7 @@ export function TradePage() {
         </div>
 
         <div className="book-col">
-          <OrderBook instId={selectedInstId} tickSz={ins?.tickSz || '0.01'} onPickPrice={(px) => setPickedPrice({ px, nonce: Date.now() })} />
+          <OrderBook instId={selectedInstId} tickSz={ins?.tickSz || '0.01'} lastPrice={ticker?.last || 0} onPickPrice={(px) => setPickedPrice({ px, nonce: Date.now() })} />
         </div>
         <div className="ticket-col">
           <OrderTicket instId={selectedInstId} pickedPrice={pickedPrice} />

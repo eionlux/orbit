@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { init, dispose, type Chart, type KLineData, type Period, type PeriodType } from 'klinecharts';
-import { K_BAR_LIST, useApp } from '../state/AppContext';
+import { K_BAR_LIST } from '../state/AppContext';
 import { pubGet } from '../lib/okxClient';
 import { okxWs } from '../lib/wsClient';
 import { decimalsOfStep } from '../lib/format';
@@ -104,139 +104,250 @@ function chartStyles(theme: 'dark' | 'light') {
     },
     separator: { size: 1, color: theme === 'dark' ? '#232323' : '#e5e5e5', fill: true, activeBackgroundColor: '#333333' },
     crosshair: {
-      horizontal: { line: { color: axisText }, text: { backgroundColor: theme === 'dark' ? '#2a2a2a' : '#222222', color: theme === 'dark' ? '#fff' : '#fff' } },
-      vertical: { line: { color: axisText }, text: { backgroundColor: theme === 'dark' ? '#2a2a2a' : '#222222', color: '#fff' } },
+      horizontal: { line: { color: axisText }, text: { backgroundColor: theme === 'dark' ? '#2a2a2a' : '#222222', color: '#ffffff' } },
+      vertical: { line: { color: axisText }, text: { backgroundColor: theme === 'dark' ? '#2a2a2a' : '#222222', color: '#ffffff' } },
     },
   };
 }
 
-export function CandleChart({ instId, tickSz }: { instId: string; tickSz: string }) {
-  const { theme } = useApp();
+interface BarCallbackHolder {
+  cb: (data: KLineData) => void;
+  instId: string;
+  bar: string;
+  gen: number;
+}
+
+/**
+ * Candle chart isolated from global ticker context updates:
+ * - Rendered with React.memo and only receives primitive props.
+ * - setDataLoader is installed once; setSymbol/setPeriod only when values actually change.
+ * - Never calls manual resetData() (setSymbol/setPeriod already reset once); guards stale responses by generation.
+ * - Indicators use deterministic IDs and pane IDs so they are never duplicated and survive symbol switches.
+ */
+export const CandleChart = React.memo(function CandleChart({
+  instId,
+  tickSz,
+  theme,
+}: {
+  instId: string;
+  tickSz: string;
+  theme: 'dark' | 'light';
+}) {
   const holderRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<Chart | null>(null);
-  const barCbRef = useRef<((data: KLineData) => void) | null>(null);
+  const barCbRef = useRef<BarCallbackHolder | null>(null);
+  const genRef = useRef(0);
+  const symbolRef = useRef({ instId, pricePrecision: 2 });
+  const barRef = useRef('15m');
+  const periodObjRef = useRef<Period>(BAR_PERIOD['15m']);
+  const periodKeyRef = useRef<string | null>(null);
+
+  const initCacheRef = useRef<Map<string, { at: number; data: KLineData[] }>>(new Map());
+
   const [bar, setBar] = useState('15m');
   const [styleMode, setStyleMode] = useState<'candle' | 'area'>('candle');
   const [mainInd, setMainInd] = useState('MA');
   const [subInds, setSubInds] = useState<string[]>(['VOL']);
   const [loadErr, setLoadErr] = useState<string | null>(null);
 
-  // Create chart once
+  // 1) Create chart + single DataLoader once on mount
   useEffect(() => {
     const el = holderRef.current;
     if (!el) return;
     const chart = init(el, { locale: 'zh-CN', timezone: 'Asia/Shanghai' });
     if (!chart) return;
     chartRef.current = chart;
-    chart.setOffsetRightDistance(64);
-    chart.setBarSpace(7);
-    const ro = new ResizeObserver(() => { try { chart.resize(); } catch { /* noop */ } });
-    ro.observe(el);
-    return () => {
-      ro.disconnect();
-      dispose(el);
-      chartRef.current = null;
-    };
-  }, []);
+    chart.setOffsetRightDistance(60);
+    chart.setBarSpace(9);
 
-  // Apply monochrome styles when theme or candle style changes
-  useEffect(() => {
-    const chart = chartRef.current;
-    if (!chart) return;
-    const base: any = chartStyles(theme);
-    if (styleMode === 'area') base.candle.type = 'area';
-    else base.candle.type = 'candle_solid';
-    chart.setStyles(base);
-  }, [theme, styleMode, instId]);
-
-  // Symbol + period + DataLoader
-  useEffect(() => {
-    const chart = chartRef.current;
-    if (!chart) return;
-    let cancelled = false;
-    const pricePrecision = Math.max(1, Math.min(8, decimalsOfStep(tickSz)));
-    chart.setSymbol({ ticker: instId, pricePrecision, volumePrecision: 4 });
-
-    const fetchCandles = async (limit: number, after?: string) => {
-      const rows = await pubGet<any>('/api/v5/market/candles', { instId, bar, limit: String(limit), after });
-      return parseCandles(rows);
-    };
+    const fetchCandles = (inst: string, b: string, limit: number, after?: string) =>
+      pubGet<any>('/api/v5/market/candles', { instId: inst, bar: b, limit: String(limit), after }).then(parseCandles);
 
     chart.setDataLoader({
       getBars: async (params) => {
+        const gen = genRef.current;
+        const { instId: curInst } = symbolRef.current;
+        const curBar = barRef.current;
+        const curPeriod = periodObjRef.current;
+        const symTicker = params.symbol?.ticker || curInst;
+        const periodMatches =
+          params.period?.type === curPeriod.type && params.period?.span === curPeriod.span;
+        const isLatest =
+          params.type === 'init' || (periodMatches && params.symbol?.ticker === curInst);
+
+        if (params.type === 'backward' || !isLatest) {
+          // Newer-than-latest bars arrive via live push; never concat paginated candles.
+          params.callback([], { forward: false, backward: false });
+          return;
+        }
+
         try {
           if (params.type === 'forward' && params.timestamp) {
-            // OKX `after` returns bars strictly earlier than the timestamp (verified live)
-            const data = await fetchCandles(200, String(params.timestamp - 1));
-            if (!cancelled) params.callback(data.filter((d) => d.timestamp < params.timestamp!), data.length >= 200);
+            const data = await fetchCandles(symTicker, curBar, 200, String(params.timestamp - 1));
+            if (gen !== genRef.current) return;
+            const filtered = data.filter((d) => d.timestamp < params.timestamp!);
+            params.callback(filtered, { forward: filtered.length >= 200, backward: false });
           } else {
-            const data = await fetchCandles(200);
-            if (!cancelled) { params.callback(data, true); window.setTimeout(() => { try { chart.setBarSpace(9); chart.setOffsetRightDistance(60); } catch {} }, 120); }
+            const key = `${symTicker}|${curBar}`;
+            const hit = initCacheRef.current.get(key);
+            if (hit && Date.now() - hit.at < 5000) {
+              params.callback(hit.data, { forward: hit.data.length >= 200, backward: false });
+              setLoadErr(null);
+              return;
+            }
+            const data = await fetchCandles(symTicker, curBar, 200);
+            if (gen !== genRef.current) return;
+            initCacheRef.current.set(key, { at: Date.now(), data });
+            if (initCacheRef.current.size > 20) {
+              const oldestKey = initCacheRef.current.keys().next().value;
+              if (oldestKey) initCacheRef.current.delete(oldestKey);
+            }
+            params.callback(data, { forward: data.length >= 200, backward: false });
+            setLoadErr(null);
           }
-          if (!cancelled) setLoadErr(null);
         } catch (e) {
-          if (!cancelled) {
-            setLoadErr(e instanceof Error ? e.message : 'K线加载失败');
-            params.callback([], false);
-          }
+          if (gen !== genRef.current) return;
+          setLoadErr(e instanceof Error ? e.message : 'K线加载失败');
+          params.callback([], { forward: false, backward: false });
         }
       },
       subscribeBar: (params) => {
-        barCbRef.current = params.callback;
+        barCbRef.current = {
+          cb: params.callback,
+          instId: params.symbol.ticker,
+          bar: barRef.current,
+          gen: genRef.current,
+        };
       },
       unsubscribeBar: () => {
         barCbRef.current = null;
       },
     });
 
-    chart.setSymbol({ ticker: instId, pricePrecision, volumePrecision: 4 });
-    chart.setPeriod(BAR_PERIOD[bar] || { type: 'minute', span: 15 });
-    chart.resetData();
+    chart.setPeriod(BAR_PERIOD['15m']);
+    periodKeyRef.current = '15m';
 
-    // Live candle updates: WS push + 6s REST fallback
-    const handleLive = (arr: any[]) => {
-      if (!arr || !arr.length || !barCbRef.current) return;
-      const k = parseCandles([arr[0]])[0];
-      if (k) barCbRef.current(k);
+    return () => {
+      dispose(el);
+      chartRef.current = null;
+      barCbRef.current = null;
     };
+  }, []);
+
+  // 2) Apply monochrome styles only when theme or candle/line mode changes (NOT on symbol change)
+  useEffect(() => {
+    const chart = chartRef.current;
+    if (!chart) return;
+    const base: any = chartStyles(theme);
+    base.candle.type = styleMode === 'area' ? 'area' : 'candle_solid';
+    chart.setStyles(base);
+  }, [theme, styleMode]);
+
+  // 3) Symbol + period switch: setPeriod/setSymbol only when changed, never extra resetData
+  useEffect(() => {
+    const chart = chartRef.current;
+    if (!chart) return;
+    let cancelled = false;
+    const pricePrecision = Math.max(1, Math.min(8, decimalsOfStep(tickSz)));
+
+    // Invalidate previous bar callback & any in-flight request before switching
+    genRef.current += 1;
+    barCbRef.current = null;
+    symbolRef.current = { instId, pricePrecision };
+    barRef.current = bar;
+
+    const prevSymbol = chart.getSymbol();
+    const symbolChanged = prevSymbol?.ticker !== instId || prevSymbol?.pricePrecision !== pricePrecision;
+    const periodChanged = periodKeyRef.current !== bar;
+    periodKeyRef.current = bar;
+    periodObjRef.current = BAR_PERIOD[bar] || { type: 'minute', span: 15 };
+
+    // Order matters on first load: setPeriod while symbol is null is a no-op load; setSymbol then triggers one load.
+    // setPeriod and setSymbol each trigger their own single resetData internally — never call resetData again.
+    if (periodChanged) chart.setPeriod(periodObjRef.current);
+    if (symbolChanged) chart.setSymbol({ ticker: instId, pricePrecision, volumePrecision: 4 });
+
+    // Live candle updates: WS push (throttled 200ms, trailing edge) + REST fallback when WS is down
+    const pushLastCandle = (k: KLineData) => {
+      const h = barCbRef.current;
+      if (!h || h.gen !== genRef.current || h.instId !== instId || h.bar !== bar) return;
+      h.cb(k);
+    };
+
+    let pendingCandle: KLineData | null = null;
+    let lastPushTs = 0;
+    let flushTimer: number | null = null;
+
+    const flushPending = () => {
+      if (flushTimer !== null) {
+        window.clearTimeout(flushTimer);
+        flushTimer = null;
+      }
+      const k = pendingCandle;
+      pendingCandle = null;
+      lastPushTs = Date.now();
+      if (k && !cancelled) pushLastCandle(k);
+    };
+
+    const handleLive = (arr: any[]) => {
+      if (!arr || !arr.length) return;
+      const k = parseCandles([arr[0]])[0];
+      if (!k || cancelled) return;
+      pendingCandle = k;
+      const elapsed = Date.now() - lastPushTs;
+      if (elapsed >= 200) {
+        flushPending();
+      } else if (flushTimer === null) {
+        flushTimer = window.setTimeout(flushPending, 200 - elapsed);
+      }
+    };
+
     const unsub = okxWs.subscribe(`candle${bar}`, instId, (_a, data) => handleLive(data));
 
     const pollTimer = window.setInterval(async () => {
-      if (document.visibilityState !== 'visible' || okxWs.isConnected()) return;
+      if (document.visibilityState !== 'visible' || okxWs.isConnected() || cancelled) return;
       try {
-        const data = await fetchCandles(3);
-        if (barCbRef.current && data.length) barCbRef.current(data[data.length - 1]);
+        const rows = await pubGet<any>('/api/v5/market/candles', { instId, bar, limit: '3' });
+        const data = parseCandles(rows);
+        if (data.length && !cancelled) pushLastCandle(data[data.length - 1]);
       } catch { /* next tick retries */ }
-    }, 6000);
+    }, 8000);
 
     return () => {
       cancelled = true;
       unsub();
-      clearInterval(pollTimer);
-      barCbRef.current = null;
+      window.clearInterval(pollTimer);
+      if (flushTimer !== null) window.clearTimeout(flushTimer);
     };
   }, [instId, bar, tickSz]);
 
-  // Indicators sync
+  // 4) Indicators sync with deterministic id + paneId; survives symbol/period changes
   useEffect(() => {
     const chart = chartRef.current;
     if (!chart) return;
     for (const m of MAIN_INDS) {
-      if (m === mainInd) chart.createIndicator({ name: m }, true);
-      else chart.removeIndicator({ name: m });
+      if (m === mainInd) {
+        chart.createIndicator({ name: m, id: 'main_overlay', paneId: 'candle_pane' }, true);
+      } else {
+        chart.removeIndicator({ name: m });
+      }
     }
+    if (mainInd === 'NONE') chart.removeIndicator({ paneId: 'candle_pane' });
     for (const s of SUB_INDS) {
-      if (subInds.includes(s)) chart.createIndicator({ name: s }, false);
-      else chart.removeIndicator({ name: s });
+      if (subInds.includes(s)) {
+        chart.createIndicator({ name: s, id: `sub_${s}`, paneId: `pane_${s}` }, false);
+      } else {
+        chart.removeIndicator({ name: s });
+      }
     }
-  }, [mainInd, subInds, instId]);
+  }, [mainInd, subInds]);
 
-  const toggleSub = (s: string) => setSubInds((prev) => prev.includes(s) ? prev.filter((x) => x !== s) : [...prev, s]);
+  const toggleSub = (s: string) => setSubInds((prev) => (prev.includes(s) ? prev.filter((x) => x !== s) : [...prev, s]));
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, height: '100%' }}>
       <div className="chart-toolbar">
-        <div className="flex gap4 wrap">
+        <div className="flex gap4 nowrap">
           {K_BAR_LIST.map((b) => (
             <button key={b.bar} className={`bar-btn ${bar === b.bar ? 'active' : ''}`} onClick={() => setBar(b.bar)}>{b.label}</button>
           ))}
@@ -244,7 +355,7 @@ export function CandleChart({ instId, tickSz }: { instId: string; tickSz: string
           <button className={`bar-btn ${styleMode === 'candle' ? 'active' : ''}`} onClick={() => setStyleMode('candle')} title="黑白蜡烛（阳线实心/阴线空心）">K线</button>
           <button className={`bar-btn ${styleMode === 'area' ? 'active' : ''}`} onClick={() => setStyleMode('area')}>折线</button>
         </div>
-        <div className="flex gap4 wrap">
+        <div className="flex gap4 nowrap">
           <select className="select" style={{ width: 'auto', padding: '2px 6px', fontSize: 11.5 }} value={mainInd} onChange={(e) => setMainInd(e.target.value)}>
             {MAIN_INDS.map((m) => <option key={m} value={m}>{m}</option>)}
             <option value="NONE">无叠加</option>
@@ -255,9 +366,9 @@ export function CandleChart({ instId, tickSz }: { instId: string; tickSz: string
         </div>
       </div>
       <div className="chart-holder">
-        {loadErr && <div className="state-box" style={{ position: 'absolute', top: 8, left: 0, right: 0, zIndex: 5, color: 'var(--text-1)' }}>K线异常：{loadErr}（稍后自动重试）</div>}
+        {loadErr && <div className="state-box" style={{ position: 'absolute', top: 8, left: 0, right: 0, zIndex: 5, color: 'var(--text-1)' }}>K线异常：{loadErr}（下次切换或网络恢复后自动重试）</div>}
         <div ref={holderRef} className="chart-canvas" />
       </div>
     </div>
   );
-}
+});

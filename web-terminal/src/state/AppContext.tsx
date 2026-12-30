@@ -345,11 +345,28 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!selectedInstId) return;
+    // Buffer high-frequency WS ticker frames and flush into React state at most once per 300ms
+    // so the whole page does not re-render 10-30 times per second.
+    const buf: Record<string, Ticker> = {};
+    let timer: number | null = null;
+    const flush = () => {
+      timer = null;
+      const keys = Object.keys(buf);
+      if (keys.length === 0) return;
+      const batch: Record<string, Ticker> = {};
+      for (const k of keys) { batch[k] = buf[k]; delete buf[k]; }
+      setTickers((prev) => ({ ...prev, ...batch }));
+    };
     const unsub = okxWs.subscribe('tickers', selectedInstId, (_arg, data) => {
       const t = normalizeTicker(data[0]);
-      if (t.instId) setTickers((prev) => ({ ...prev, [t.instId]: t }));
+      if (!t.instId) return;
+      buf[t.instId] = t;
+      if (timer === null) timer = window.setTimeout(flush, 300);
     });
-    return unsub;
+    return () => {
+      unsub();
+      if (timer !== null) window.clearTimeout(timer);
+    };
   }, [selectedInstId]);
 
   // Mark prices for SWAP positions / ticker bar (refresh every 6s)
@@ -643,7 +660,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
-  const value: AppContextValue = {
+  const value: AppContextValue = useMemo(() => ({
     theme, toggleTheme,
     page, navigate,
     selectedInstId, setSelectedInstId, selectedType, setSelectedType,
@@ -660,7 +677,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     accountReady, accountError, accountLoading, refreshAccount, refreshAlgos,
     notify, toasts, confirmAction, confirmState, closeConfirm,
     spotBalanceMap, marginCcyAvail,
-  };
+  }), [
+    theme, toggleTheme, page, navigate, selectedInstId, setSelectedInstId, selectedType, setSelectedType,
+    pageParam, clearPageParam, instruments, instrumentsReady, tickers, markPrices, tickersLoading, tickersError,
+    refreshTickers, wsConnected, watchlist, toggleWatch, profiles, unlocked, activeProfileId, activeCred, activeLabel,
+    unlockVault, lockVault, saveProfile, removeProfile, setActiveProfile, autoLockMinutes, setAutoLockMinutes,
+    config, account, positions, pendingOrders, pendingAlgos, algosError, historyOrders, historyLoading, historyError,
+    loadHistory, fills, fillsLoading, loadFills, funding, fundingLoading, loadFunding, accountReady, accountError,
+    accountLoading, refreshAccount, refreshAlgos, notify, toasts, confirmAction, confirmState, closeConfirm,
+    spotBalanceMap, marginCcyAvail,
+  ]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
