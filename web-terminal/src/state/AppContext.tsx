@@ -1,0 +1,666 @@
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AccountConfig, AccountSnapshot, AlgoOrder, ApiCredential, Fill, FundingBalance,
+  Instrument, OrderRec, PageKey, Position, StoredProfileMeta, ThemeMode, Ticker,
+} from '../types';
+import { decryptCredential, encryptCredential, loadProfiles, maskKeyHint, saveProfiles } from '../lib/crypto';
+import { pubGet, privGet } from '../lib/okxClient';
+import { okxWs } from '../lib/wsClient';
+
+const LS_ACTIVE_PROFILE = 'orbit_active_profile_id';
+const LS_WATCH = 'orbit_web_watchlist';
+const LS_THEME = 'orbit_web_theme';
+const LS_AUTOLOCK = 'orbit_web_autolock_min';
+
+const dNum = (v: unknown): number => {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : 0;
+};
+
+export function normalizePosition(j: any): Position {
+  const margin0 = dNum(j['margin']);
+  const imr = dNum(j['imr']);
+  const notional = dNum(j['notionalUsd']);
+  const lever = dNum(j['lever']);
+  const margin = margin0 > 0 ? margin0 : imr > 0 ? imr : notional > 0 && lever > 0 ? notional / lever : 0;
+  return {
+    instId: String(j['instId'] ?? ''),
+    instType: String(j['instType'] ?? 'SWAP'),
+    posSide: String(j['posSide'] ?? 'net'),
+    pos: dNum(j['pos']),
+    avgPx: dNum(j['avgPx']),
+    markPx: dNum(j['markPx']),
+    liqPx: dNum(j['liqPx']),
+    upl: dNum(j['upl']),
+    uplRatio: dNum(j['uplRatio']),
+    lever,
+    margin,
+    mgnMode: String(j['mgnMode'] ?? ''),
+    notionalUsd: Math.abs(notional),
+  };
+}
+
+export function normalizeTicker(j: any): Ticker {
+  return {
+    instId: String(j['instId'] ?? ''),
+    last: dNum(j['last']),
+    lastSz: dNum(j['lastSz']),
+    askPx: dNum(j['askPx']),
+    bidPx: dNum(j['bidPx']),
+    open24h: dNum(j['open24h']),
+    high24h: dNum(j['high24h']),
+    low24h: dNum(j['low24h']),
+    vol24h: dNum(j['vol24h']),
+    volCcy24h: dNum(j['volCcy24h']),
+    sodUtc8: dNum(j['sodUtc8']),
+    ts: dNum(j['ts']),
+  };
+}
+
+export interface ConfirmOptions {
+  title: string;
+  lines?: Array<string | [string, string]>;
+  confirmText?: string;
+  cancelText?: string;
+  danger?: boolean;
+  riskNote?: string;
+  riskCheckbox?: string;
+}
+
+interface ToastItem {
+  id: number;
+  kind: 'success' | 'error' | 'info';
+  text: string;
+}
+
+interface AppContextValue {
+  theme: ThemeMode;
+  toggleTheme: () => void;
+  page: PageKey;
+  navigate: (page: PageKey, opts?: { instId?: string; tab?: string }) => void;
+  selectedInstId: string;
+  setSelectedInstId: (id: string, syncType?: boolean) => void;
+  selectedType: 'SPOT' | 'SWAP';
+  setSelectedType: (t: 'SPOT' | 'SWAP') => void;
+  pageParam: string | null;
+  clearPageParam: () => void;
+
+  instruments: Record<string, Instrument>;
+  instrumentsReady: boolean;
+  tickers: Record<string, Ticker>;
+  markPrices: Record<string, number>;
+  tickersLoading: boolean;
+  tickersError: string | null;
+  refreshTickers: () => Promise<void>;
+  wsConnected: boolean;
+  watchlist: string[];
+  toggleWatch: (instId: string) => void;
+
+  profiles: StoredProfileMeta[];
+  unlocked: Record<string, ApiCredential>;
+  activeProfileId: string | null;
+  activeCred: ApiCredential | null;
+  activeLabel: string;
+  unlockVault: (password: string) => Promise<number>;
+  lockVault: () => void;
+  saveProfile: (cred: ApiCredential, masterPassword: string) => Promise<StoredProfileMeta>;
+  removeProfile: (id: string) => void;
+  setActiveProfile: (id: string) => void;
+  autoLockMinutes: number;
+  setAutoLockMinutes: (m: number) => void;
+
+  config: AccountConfig | null;
+  account: AccountSnapshot | null;
+  positions: Position[];
+  pendingOrders: OrderRec[];
+  pendingAlgos: AlgoOrder[];
+  historyOrders: OrderRec[];
+  historyLoading: boolean;
+  historyError: string | null;
+  loadHistory: () => Promise<void>;
+  fills: Fill[];
+  fillsLoading: boolean;
+  loadFills: (instId?: string) => Promise<void>;
+  funding: FundingBalance[];
+  fundingLoading: boolean;
+  loadFunding: () => Promise<void>;
+  accountReady: boolean;
+  accountError: string | null;
+  accountLoading: boolean;
+  refreshAccount: (force?: boolean) => Promise<void>;
+  refreshAlgos: () => Promise<void>;
+  algosError: string | null;
+
+  notify: (kind: 'success' | 'error' | 'info', text: string) => void;
+  toasts: ToastItem[];
+  confirmAction: (opts: ConfirmOptions) => Promise<boolean>;
+  confirmState: (ConfirmOptions & { resolve: (ok: boolean) => void }) | null;
+  closeConfirm: (ok: boolean) => void;
+  spotBalanceMap: Record<string, number>;
+  marginCcyAvail: Record<string, number>;
+}
+
+const Ctx = createContext<AppContextValue | null>(null);
+
+export function useApp(): AppContextValue {
+  const v = useContext(Ctx);
+  if (!v) throw new Error('useApp must be used inside AppProvider');
+  return v;
+}
+
+const K_BAR_LIST: Array<{ bar: string; label: string }> = [
+  { bar: '1m', label: '1m' }, { bar: '3m', label: '3m' }, { bar: '5m', label: '5m' },
+  { bar: '15m', label: '15m' }, { bar: '30m', label: '30m' }, { bar: '1H', label: '1H' },
+  { bar: '2H', label: '2H' }, { bar: '4H', label: '4H' }, { bar: '6H', label: '6H' },
+  { bar: '12H', label: '12H' }, { bar: '1D', label: '1D' }, { bar: '1W', label: '1W' },
+  { bar: '1M', label: '1M' },
+];
+export { K_BAR_LIST };
+
+export function AppProvider({ children }: { children: React.ReactNode }) {
+  const [theme, setTheme] = useState<ThemeMode>(() => (localStorage.getItem(LS_THEME) === 'light' ? 'light' : 'dark'));
+  const [page, setPage] = useState<PageKey>('trade');
+  const [selectedInstId, setSelectedInstIdState] = useState<string>(() => localStorage.getItem('orbit_web_last_inst') || 'BTC-USDT');
+  const [selectedType, setSelectedTypeState] = useState<'SPOT' | 'SWAP'>('SPOT');
+  const [pageParam, setPageParam] = useState<string | null>(null);
+
+  const [instruments, setInstruments] = useState<Record<string, Instrument>>({});
+  const [instrumentsReady, setInstrumentsReady] = useState(false);
+  const [tickers, setTickers] = useState<Record<string, Ticker>>({});
+  const [markPrices, setMarkPrices] = useState<Record<string, number>>({});
+  const [tickersLoading, setTickersLoading] = useState(true);
+  const [tickersError, setTickersError] = useState<string | null>(null);
+  const [wsConnected, setWsConnected] = useState(false);
+  const [watchlist, setWatchlist] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem(LS_WATCH);
+      const arr = raw ? JSON.parse(raw) : null;
+      return Array.isArray(arr) && arr.length ? arr : ['BTC-USDT', 'ETH-USDT', 'SOL-USDT'];
+    } catch {
+      return ['BTC-USDT', 'ETH-USDT', 'SOL-USDT'];
+    }
+  });
+
+  const [profiles, setProfiles] = useState<StoredProfileMeta[]>(() => loadProfiles());
+  const [unlocked, setUnlocked] = useState<Record<string, ApiCredential>>({});
+  const [activeProfileId, setActiveProfileId] = useState<string | null>(() => localStorage.getItem(LS_ACTIVE_PROFILE));
+  const [autoLockMinutes, setAutoLockMinutesState] = useState<number>(() => Number(localStorage.getItem(LS_AUTOLOCK) ?? '30'));
+
+  const [config, setConfig] = useState<AccountConfig | null>(null);
+  const [account, setAccount] = useState<AccountSnapshot | null>(null);
+  const [positions, setPositions] = useState<Position[]>([]);
+  const [pendingOrders, setPendingOrders] = useState<OrderRec[]>([]);
+  const [pendingAlgos, setPendingAlgos] = useState<AlgoOrder[]>([]);
+  const [algosError, setAlgosError] = useState<string | null>(null);
+  const [historyOrders, setHistoryOrders] = useState<OrderRec[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+  const [fills, setFills] = useState<Fill[]>([]);
+  const [fillsLoading, setFillsLoading] = useState(false);
+  const [funding, setFunding] = useState<FundingBalance[]>([]);
+  const [fundingLoading, setFundingLoading] = useState(false);
+  const [accountReady, setAccountReady] = useState(false);
+  const [accountError, setAccountError] = useState<string | null>(null);
+  const [accountLoading, setAccountLoading] = useState(false);
+
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const [confirmState, setConfirmState] = useState<(ConfirmOptions & { resolve: (ok: boolean) => void }) | null>(null);
+
+  const activeCred = activeProfileId && unlocked[activeProfileId] ? unlocked[activeProfileId] : null;
+  const activeLabel = activeProfileId && unlocked[activeProfileId]
+    ? unlocked[activeProfileId].label
+    : profiles.find((p) => p.id === activeProfileId)?.label || '';
+  const activeCredRef = useRef<ApiCredential | null>(activeCred);
+  activeCredRef.current = activeCred;
+  const lastAcctFetchRef = useRef(0);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    localStorage.setItem(LS_THEME, theme);
+  }, [theme]);
+
+  const notify = useCallback((kind: 'success' | 'error' | 'info', text: string) => {
+    const id = Date.now() + Math.random();
+    setToasts((prev) => [...prev.slice(-4), { id, kind, text }]);
+    setTimeout(() => setToasts((prev) => prev.filter((t) => t.id !== id)), kind === 'error' ? 6500 : 4000);
+  }, []);
+
+  const toggleTheme = useCallback(() => setTheme((t) => (t === 'dark' ? 'light' : 'dark')), []);
+
+  const navigate = useCallback((p: PageKey, opts?: { instId?: string; tab?: string }) => {
+    if (opts?.instId) {
+      setSelectedInstIdState(opts.instId);
+      localStorage.setItem('orbit_web_last_inst', opts.instId);
+      if (opts.instId.endsWith('-SWAP')) setSelectedTypeState('SWAP');
+      else setSelectedTypeState('SPOT');
+    }
+    setPageParam(opts?.tab ?? null);
+    setPage(p);
+  }, []);
+
+  const clearPageParam = useCallback(() => setPageParam(null), []);
+
+  const setSelectedInstId = useCallback((id: string, syncType = true) => {
+    setSelectedInstIdState(id);
+    localStorage.setItem('orbit_web_last_inst', id);
+    if (syncType) setSelectedTypeState(id.endsWith('-SWAP') ? 'SWAP' : 'SPOT');
+  }, []);
+
+  const setSelectedType = useCallback((t: 'SPOT' | 'SWAP') => {
+    setSelectedTypeState(t);
+  }, []);
+
+  const toggleWatch = useCallback((instId: string) => {
+    setWatchlist((prev) => {
+      const next = prev.includes(instId) ? prev.filter((x) => x !== instId) : [...prev, instId];
+      localStorage.setItem(LS_WATCH, JSON.stringify(next));
+      return next;
+    });
+  }, []);
+
+  // Load public instruments (SPOT + SWAP)
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const [spot, swap] = await Promise.all([
+          pubGet<any>('/api/v5/public/instruments', { instType: 'SPOT' }),
+          pubGet<any>('/api/v5/public/instruments', { instType: 'SWAP' }),
+        ]);
+        if (cancelled) return;
+        const map: Record<string, Instrument> = {};
+        const ingest = (list: any[], type: 'SPOT' | 'SWAP') => {
+          for (const raw of list) {
+            if (!raw || (raw.state !== 'live' && raw.state !== 'preopen')) continue;
+            const instId = String(raw.instId || '');
+            if (!instId) continue;
+            const tickSz = String(raw.tickSz || '0.01');
+            const lotSz = String(raw.lotSz || '0.0001');
+            const parts = instId.split('-');
+            const ctVal = Number(raw.ctVal || 0);
+            const ctMult = Number(raw.ctMult || 1);
+            const quote = String(raw.quoteCcy || parts[1] || 'USDT');
+            map[instId] = {
+              instId,
+              instType: type,
+              baseCcy: String(raw.baseCcy || parts[0]),
+              quoteCcy: quote,
+              base: String(raw.baseCcy || parts[0] || ''),
+              quote,
+              settle: String(raw.settleCcy || quote),
+              tickSz,
+              lotSz,
+              minSz: String(raw.minSz || lotSz),
+              ctVal: String(raw.ctVal || ''),
+              ctMult: String(raw.ctMult || ''),
+              ctValCcy: String(raw.ctValCcy || ''),
+              state: String(raw.state || ''),
+              contractValue: Number.isFinite(ctVal) ? ctVal * (Number.isFinite(ctMult) && ctMult > 0 ? ctMult : 1) : 0,
+              priceDecimals: Math.max(0, (tickSz.split('.')[1] || '').length),
+              sizeDecimals: Math.max(0, (lotSz.split('.')[1] || '').length),
+            };
+          }
+        };
+        ingest(spot, 'SPOT');
+        ingest(swap, 'SWAP');
+        setInstruments(map);
+        setInstrumentsReady(true);
+      } catch (e) {
+        if (!cancelled) setTickersError(e instanceof Error ? e.message : '交易对信息加载失败');
+      }
+    })();
+    return () => { cancelled = true; };
+  }, []);
+
+  const refreshTickers = useCallback(async () => {
+    try {
+      const [s, w] = await Promise.all([
+        pubGet<any>('/api/v5/market/tickers', { instType: 'SPOT' }),
+        pubGet<any>('/api/v5/market/tickers', { instType: 'SWAP' }),
+      ]);
+      const merged: Record<string, Ticker> = {};
+      for (const r of [...s, ...w]) {
+        const t = normalizeTicker(r);
+        if (t.instId) merged[t.instId] = t;
+      }
+      setTickers(merged);
+      setTickersError(null);
+    } catch (e) {
+      setTickersError(e instanceof Error ? e.message : '行情拉取失败');
+    } finally {
+      setTickersLoading(false);
+    }
+  }, []);
+
+  // Tickers: REST full refresh every 4s + WS realtime push for selected instrument
+  useEffect(() => {
+    refreshTickers();
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') refreshTickers();
+    }, 4000);
+    return () => clearInterval(timer);
+  }, [refreshTickers]);
+
+  useEffect(() => okxWs.onConnectionChange(setWsConnected), []);
+
+  useEffect(() => {
+    if (!selectedInstId) return;
+    const unsub = okxWs.subscribe('tickers', selectedInstId, (_arg, data) => {
+      const t = normalizeTicker(data[0]);
+      if (t.instId) setTickers((prev) => ({ ...prev, [t.instId]: t }));
+    });
+    return unsub;
+  }, [selectedInstId]);
+
+  // Mark prices for SWAP positions / ticker bar (refresh every 6s)
+  useEffect(() => {
+    let cancelled = false;
+    const grab = async () => {
+      try {
+        const rows = await pubGet<any>('/api/v5/public/mark-price', { instType: 'SWAP' });
+        if (cancelled) return;
+        const m: Record<string, number> = {};
+        for (const r of rows) m[String(r.instId)] = dNum(r.markPx);
+        setMarkPrices(m);
+      } catch { /* non-fatal */ }
+    };
+    grab();
+    const t = window.setInterval(() => {
+      if (document.visibilityState === 'visible') grab();
+    }, 6000);
+    return () => { cancelled = true; clearInterval(t); };
+  }, []);
+
+  // Vault management
+  const setAutoLockMinutes = useCallback((m: number) => {
+    setAutoLockMinutesState(m);
+    localStorage.setItem(LS_AUTOLOCK, String(m));
+  }, []);
+
+  const wipeUnlocked = useCallback(() => {
+    setUnlocked((prev) => {
+      for (const k of Object.keys(prev)) {
+        prev[k].apiKey = '';
+        prev[k].secret = '';
+        prev[k].passphrase = '';
+      }
+      return {};
+    });
+  }, []);
+
+  const lockVault = useCallback(() => {
+    wipeUnlocked();
+    setAccountReady(false);
+    setAccountError(null);
+    notify('info', '保险库已锁定，内存中的密钥已清除');
+  }, [notify, wipeUnlocked]);
+
+  useEffect(() => {
+    if (autoLockMinutes <= 0 || Object.keys(unlocked).length === 0) return;
+    let timer: number;
+    let lastReset = 0;
+    const reset = () => {
+      const now = Date.now();
+      if (now - lastReset < 3000) return;
+      lastReset = now;
+      clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        wipeUnlocked();
+        setAccountReady(false);
+        notify('info', `超过 ${autoLockMinutes} 分钟未操作，已自动锁定保险库`);
+      }, autoLockMinutes * 60000);
+    };
+    reset();
+    window.addEventListener('pointerdown', reset, { passive: true });
+    window.addEventListener('keydown', reset);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('pointerdown', reset);
+      window.removeEventListener('keydown', reset);
+    };
+  }, [autoLockMinutes, unlocked, wipeUnlocked, notify]);
+
+  const unlockVault = useCallback(async (password: string): Promise<number> => {
+    let count = 0;
+    const next: Record<string, ApiCredential> = { ...unlocked };
+    for (const p of profiles) {
+      try {
+        next[p.id] = await decryptCredential(p, password);
+        count++;
+      } catch { /* profile encrypted with a different password, stays locked */ }
+    }
+    if (count === 0) throw new Error('密码错误，或没有使用该密码加密的 API 账户');
+    setUnlocked(next);
+    // Pick active: keep current if now unlocked, else first unlocked profile
+    let nextActive = activeProfileId && next[activeProfileId] ? activeProfileId : profiles.find((p) => next[p.id])?.id || null;
+    if (nextActive) {
+      setActiveProfileId(nextActive);
+      localStorage.setItem(LS_ACTIVE_PROFILE, nextActive);
+    }
+    return count;
+  }, [profiles, unlocked, activeProfileId]);
+
+  const saveProfile = useCallback(async (cred: ApiCredential, masterPassword: string): Promise<StoredProfileMeta> => {
+    if (!cred.label.trim()) throw new Error('请填写账户备注名');
+    if (!cred.apiKey.trim() || !cred.secret.trim() || cred.passphrase === '') throw new Error('ApiKey、Secret、Passphrase 均不能为空');
+    const clean: ApiCredential = {
+      label: cred.label.trim(),
+      apiKey: cred.apiKey.trim(),
+      secret: cred.secret.trim(),
+      passphrase: cred.passphrase,
+      demoTrading: Boolean(cred.demoTrading),
+    };
+    const existing = profiles.find((p) => p.label === clean.label);
+    // Reuse same salt if overwriting same label with same master password so subsequent vault unlock still matches
+    const enc = await encryptCredential(clean, masterPassword, existing ? { id: existing.id, saltB64: existing.kdfSalt } : undefined);
+    const item: StoredProfileMeta = {
+      ...enc,
+      label: clean.label,
+      keyHint: maskKeyHint(clean.apiKey),
+      demoTrading: clean.demoTrading,
+      createdAt: existing?.createdAt || Date.now(),
+    };
+    const nextProfiles = existing ? profiles.map((p) => (p.id === existing.id ? item : p)) : [...profiles, item];
+    saveProfiles(nextProfiles);
+    setProfiles(nextProfiles);
+    setUnlocked((prev) => ({ ...prev, [item.id]: clean }));
+    setActiveProfileId(item.id);
+    localStorage.setItem(LS_ACTIVE_PROFILE, item.id);
+    return item;
+  }, [profiles]);
+
+  const removeProfile = useCallback((id: string) => {
+    const next = profiles.filter((p) => p.id !== id);
+    saveProfiles(next);
+    setProfiles(next);
+    setUnlocked((prev) => {
+      const copy = { ...prev };
+      if (copy[id]) { copy[id].secret = ''; delete copy[id]; }
+      return copy;
+    });
+    if (activeProfileId === id) {
+      const nextActive = next[0]?.id || null;
+      setActiveProfileId(nextActive);
+      if (nextActive) localStorage.setItem(LS_ACTIVE_PROFILE, nextActive);
+      else localStorage.removeItem(LS_ACTIVE_PROFILE);
+    }
+  }, [profiles, activeProfileId]);
+
+  const setActiveProfile = useCallback((id: string) => {
+    setActiveProfileId(id);
+    localStorage.setItem(LS_ACTIVE_PROFILE, id);
+    setAccountReady(false);
+  }, []);
+
+  // Account data polling
+  const refreshAccount = useCallback(async (force = false) => {
+    const cred = activeCredRef.current;
+    if (!cred) return;
+    const now = Date.now();
+    if (!force && now - lastAcctFetchRef.current < 1200) return;
+    lastAcctFetchRef.current = now;
+    setAccountLoading(true);
+    try {
+      const [bal, pos, cfg, orders] = await Promise.all([
+        privGet<any>(cred, '/api/v5/account/balance'),
+        privGet<any>(cred, '/api/v5/account/positions'),
+        privGet<any>(cred, '/api/v5/account/config'),
+        privGet<OrderRec>(cred, '/api/v5/trade/orders-pending', { limit: '100' }).catch(() => [] as OrderRec[]),
+      ]);
+      const b = bal[0] as any;
+      if (b) {
+        const details = Array.isArray(b.details) ? b.details.map((e: any) => ({
+          ccy: String(e.ccy || ''),
+          eq: dNum(e.eq),
+          cashBal: dNum(e.cashBal),
+          avail: Math.abs(dNum(e.availBal)) > 0 ? dNum(e.availBal) : dNum(e.availEq),
+          frozen: dNum(e.frozenBal),
+          eqUsd: dNum(e.eqUsd),
+          upl: dNum(e.upl),
+          liab: dNum(e.liab),
+        })).sort((a: any, b: any) => b.eqUsd - a.eqUsd) : [];
+        setAccount({ totalEq: dNum(b.totalEq), availEq: dNum(b.availEq), uTime: dNum(b.uTime), details });
+      }
+      setPositions(pos.map(normalizePosition).filter((p) => Math.abs(p.pos) > 0));
+      setConfig(cfg[0] ? { acctLv: String((cfg[0] as any).acctLv || ''), posMode: String((cfg[0] as any).posMode || ''), uid: String((cfg[0] as any).uid || '') } : null);
+      setPendingOrders(orders.filter((o) => o.state !== 'filled' && o.state !== 'canceled'));
+      setAccountReady(true);
+      setAccountError(null);
+    } catch (e) {
+      setAccountError(e instanceof Error ? e.message : '账户数据加载失败');
+    } finally {
+      setAccountLoading(false);
+    }
+  }, []);
+
+  const refreshAlgos = useCallback(async () => {
+    const cred = activeCredRef.current;
+    if (!cred) { setPendingAlgos([]); return; }
+    try {
+      const types = ['conditional', 'oco', 'trigger', 'move_order_stop'];
+      const results = await Promise.all(
+        types.map((ordType) =>
+          privGet<AlgoOrder>(cred, '/api/v5/trade/orders-algo-pending', { ordType, limit: '100' }).catch(() => [] as AlgoOrder[]),
+        ),
+      );
+      const map = new Map<string, AlgoOrder>();
+      for (const list of results) for (const a of list) if (a && a.algoId) map.set(a.algoId, a);
+      const merged = Array.from(map.values()).sort((a, b) => Number(b.cTime) - Number(a.cTime));
+      setPendingAlgos(merged);
+      setAlgosError(null);
+    } catch (e) {
+      setAlgosError(e instanceof Error ? e.message : '策略单加载失败');
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!activeCred) {
+      setAccount(null); setPositions([]); setPendingOrders([]); setPendingAlgos([]);
+      setConfig(null); setAccountReady(false); setAccountError(null);
+      return;
+    }
+    refreshAccount(true);
+    refreshAlgos();
+    const t = window.setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      refreshAccount(false);
+      refreshAlgos();
+    }, 5000);
+    return () => clearInterval(t);
+  }, [activeCred?.apiKey, activeCred?.demoTrading]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const loadHistory = useCallback(async () => {
+    const cred = activeCredRef.current;
+    if (!cred) { setHistoryOrders([]); return; }
+    setHistoryLoading(true);
+    try {
+      const results = await Promise.allSettled([
+        privGet<OrderRec>(cred, '/api/v5/trade/orders-history', { instType: 'SPOT', limit: '50' }),
+        privGet<OrderRec>(cred, '/api/v5/trade/orders-history', { instType: 'SWAP', limit: '50' }),
+      ]);
+      const merged: OrderRec[] = [];
+      let firstErr: unknown = null;
+      for (const r of results) {
+        if (r.status === 'fulfilled') merged.push(...r.value);
+        else firstErr = r.reason;
+      }
+      merged.sort((a, b) => Number(b.cTime) - Number(a.cTime));
+      setHistoryOrders(merged);
+      setHistoryError(merged.length === 0 && firstErr ? (firstErr instanceof Error ? firstErr.message : '加载失败') : null);
+    } finally {
+      setHistoryLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (page === 'trade' && activeCred) {
+      loadHistory();
+      const t = window.setInterval(() => loadHistory(), 20000);
+      return () => clearInterval(t);
+    }
+  }, [page, activeCred, loadHistory]);
+
+  const loadFills = useCallback(async (instId?: string) => {
+    const cred = activeCredRef.current;
+    if (!cred) return;
+    setFillsLoading(true);
+    try {
+      const rows = await privGet<Fill>(cred, '/api/v5/trade/fills', { limit: '100', instId });
+      setFills(rows.sort((a, b) => Number(b.ts) - Number(a.ts)));
+    } catch { setFills([]); }
+    finally { setFillsLoading(false); }
+  }, []);
+
+  const loadFunding = useCallback(async () => {
+    const cred = activeCredRef.current;
+    if (!cred) return;
+    setFundingLoading(true);
+    try {
+      const rows = await privGet<FundingBalance>(cred, '/api/v5/asset/balances');
+      setFunding(rows);
+    } catch { /* caller may show retry */ }
+    finally { setFundingLoading(false); }
+  }, []);
+
+  const spotBalanceMap = useMemo(() => {
+    const m: Record<string, number> = {};
+    for (const d of account?.details || []) m[d.ccy] = d.avail;
+    return m;
+  }, [account]);
+
+  const marginCcyAvail = spotBalanceMap;
+
+  const confirmAction = useCallback((opts: ConfirmOptions) => {
+    return new Promise<boolean>((resolve) => {
+      setConfirmState({ ...opts, resolve });
+    });
+  }, []);
+
+  const closeConfirm = useCallback((ok: boolean) => {
+    setConfirmState((cur) => {
+      if (cur) setTimeout(() => cur.resolve(ok), 0);
+      return null;
+    });
+  }, []);
+
+  const value: AppContextValue = {
+    theme, toggleTheme,
+    page, navigate,
+    selectedInstId, setSelectedInstId, selectedType, setSelectedType,
+    pageParam, clearPageParam,
+    instruments, instrumentsReady, tickers, markPrices, tickersLoading, tickersError, refreshTickers, wsConnected,
+    watchlist, toggleWatch,
+    profiles, unlocked, activeProfileId, activeCred, activeLabel,
+    unlockVault, lockVault, saveProfile, removeProfile, setActiveProfile,
+    autoLockMinutes, setAutoLockMinutes,
+    config, account, positions, pendingOrders, pendingAlgos, algosError,
+    historyOrders, historyLoading, historyError, loadHistory,
+    fills, fillsLoading, loadFills,
+    funding, fundingLoading, loadFunding,
+    accountReady, accountError, accountLoading, refreshAccount, refreshAlgos,
+    notify, toasts, confirmAction, confirmState, closeConfirm,
+    spotBalanceMap, marginCcyAvail,
+  };
+
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+}
