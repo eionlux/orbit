@@ -87,7 +87,7 @@ function Shell() {
             <button className="btn btn-sm btn-primary" onClick={() => navigate('settings')}>绑定 API 账户</button>
           )}
 
-          <button className="btn btn-sm btn-outline" title="立即锁定服务器数据并清除内存密钥，下次需重新输入数字口令" onClick={gateLock}><KeyRound size={13} /> 锁定访问</button>
+          <button className="btn btn-sm btn-outline" title="立即注销登录并清除内存密钥，下次需重新登录超级管理员账号" onClick={gateLock}><KeyRound size={13} /> 退出登录</button>
           <button className="btn btn-ghost btn-sm" title={theme === 'dark' ? '切换白色皮肤' : '切换黑色皮肤'} onClick={toggleTheme}>
             {theme === 'dark' ? <Moon size={15} /> : <Sun size={15} />}
           </button>

@@ -20,7 +20,7 @@ $scp = 'C:\Windows\System32\OpenSSH\scp.exe'
 & $scp @opts $tar root@187.53.92.63:/tmp/orbit-dist.tar.gz
 if ($LASTEXITCODE -ne 0) { throw 'scp failed' }
 
-& $ssh @opts root@187.53.92.63 'mkdir -p /var/www/orbit-trade && rm -rf /var/www/orbit-trade/assets && tar -xzf /tmp/orbit-dist.tar.gz -C /var/www/orbit-trade && rm -f /tmp/orbit-dist.tar.gz && chmod -R 755 /var/www/orbit-trade && ls -la /var/www/orbit-trade'
+& $ssh @opts root@187.53.92.63 'mkdir -p /var/www/orbit-trade && rm -rf /var/www/orbit-trade/assets && tar -xzf /tmp/orbit-dist.tar.gz -C /var/www/orbit-trade && rm -f /tmp/orbit-dist.tar.gz && chown -R root:root /var/www/orbit-trade && find /var/www/orbit-trade -type d -exec chmod 755 {} + && find /var/www/orbit-trade -type f -exec chmod 644 {} + && ls -la /var/www/orbit-trade'
 if ($LASTEXITCODE -ne 0) { throw 'remote extract failed' }
 
 Remove-Item $tar -Force -ErrorAction SilentlyContinue

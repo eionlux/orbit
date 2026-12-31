@@ -75,7 +75,7 @@ interface ToastItem {
 
 interface AppContextValue {
   gateState: 'checking' | 'locked' | 'unlocked';
-  gateUnlock: (pin: string) => Promise<void>;
+  gateUnlock: (username: string, password: string) => Promise<void>;
   gateLock: () => Promise<void>;
   theme: ThemeMode;
   toggleTheme: () => void;
@@ -457,17 +457,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     };
   }, [handleGateLockedExternal, gateState]);
 
-  const gateUnlock = useCallback(async (pin: string) => {
-    const r = await fetch('/orbit-gate/verify', {
+  const gateUnlock = useCallback(async (username: string, password: string) => {
+    const r = await fetch('/orbit-gate/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'same-origin',
-      body: JSON.stringify({ pin }),
+      body: JSON.stringify({ username, password }),
     });
     const j = await r.json().catch(() => ({}));
     if (!r.ok || !j?.ok) {
-      const err = new Error(j?.msg || '口令验证失败') as Error & { retryAfter?: number };
-      if (j?.retryAfter) err.retryAfter = Number(j.retryAfter);
+      const err = new Error(j?.msg || '登录失败') as Error & { retryAfter?: number };
+      if (j?.retryAfter && !j.busy) err.retryAfter = Number(j.retryAfter);
       throw err;
     }
     setGateState('unlocked');

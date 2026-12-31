@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Search, Star, X, RefreshCw, ChevronDown, Layers } from 'lucide-react';
 import { useApp } from '../state/AppContext';
 import { CandleChart } from '../components/CandleChart';
@@ -11,6 +11,28 @@ import { AmendOrderModal, cancelOrderById, executeReverse, TpSlSummaryBox } from
 import { changePct, decimalsOfStep, fmtMoney, fmtPct, fmtPrice, fmtQty, fmtSignedMoney, shortInst, timeStr, turnoverInUsdt } from '../lib/format';
 import { privPost } from '../lib/okxClient';
 import { AlgoOrder, OrderRec, Position } from '../types';
+
+const LAYOUT_KEY = 'orbit_terminal_layout_v1';
+const DEFAULT_LAYOUT = { syms: 220, book: 252, ticket: 306, bottom: 236 };
+type LayoutCfg = typeof DEFAULT_LAYOUT;
+
+function clampNum(v: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, Math.round(v)));
+}
+
+function loadLayout(): LayoutCfg {
+  try {
+    const raw = JSON.parse(localStorage.getItem(LAYOUT_KEY) || '{}');
+    return {
+      syms: clampNum(Number(raw.syms) || DEFAULT_LAYOUT.syms, 170, 380),
+      book: clampNum(Number(raw.book) || DEFAULT_LAYOUT.book, 200, 420),
+      ticket: clampNum(Number(raw.ticket) || DEFAULT_LAYOUT.ticket, 270, 480),
+      bottom: clampNum(Number(raw.bottom) || DEFAULT_LAYOUT.bottom, 150, 620),
+    };
+  } catch {
+    return { ...DEFAULT_LAYOUT };
+  }
+}
 
 export function TradePage() {
   const app = useApp();
@@ -33,6 +55,50 @@ export function TradePage() {
   const [closePos, setClosePos] = useState<Position | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [pickerSearch, setPickerSearch] = useState('');
+  const [layout, setLayout] = useState<LayoutCfg>(loadLayout);
+  const [dragging, setDragging] = useState<string | null>(null);
+
+  // Persist panel sizes (debounced so dragging never janks)
+  useEffect(() => {
+    const t = window.setTimeout(() => {
+      try { localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout)); } catch { /* storage full */ }
+    }, 250);
+    return () => window.clearTimeout(t);
+  }, [layout]);
+
+  const startResize = (kind: 'syms' | 'book' | 'ticket' | 'bottom', e: React.PointerEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const startVal = layout[kind];
+    setDragging(kind);
+    document.body.style.userSelect = 'none';
+    document.body.style.cursor = kind === 'bottom' ? 'row-resize' : 'col-resize';
+
+    const onMove = (ev: PointerEvent) => {
+      const dx = ev.clientX - startX;
+      const dy = ev.clientY - startY;
+      setLayout((prev) => {
+        if (kind === 'syms') return { ...prev, syms: clampNum(startVal + dx, 170, 380) };
+        if (kind === 'book') return { ...prev, book: clampNum(startVal - dx, 200, 420) };
+        if (kind === 'ticket') return { ...prev, ticket: clampNum(startVal - dx, 270, 480) };
+        const maxBottom = Math.max(220, window.innerHeight - 340);
+        return { ...prev, bottom: clampNum(startVal - dy, 150, maxBottom) };
+      });
+    };
+    const onUp = () => {
+      setDragging(null);
+      document.body.style.userSelect = '';
+      document.body.style.cursor = '';
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  };
 
   const ins = instruments[selectedInstId];
   const ticker = tickers[selectedInstId];
@@ -108,7 +174,33 @@ export function TradePage() {
         </div>
       )}
 
-      <div className="terminal-grid">
+      <div
+        className="terminal-grid"
+        style={{
+          '--col-syms': `${layout.syms}px`,
+          '--col-book': `${layout.book}px`,
+          '--col-ticket': `${layout.ticket}px`,
+        } as React.CSSProperties}
+      >
+        {/* Draggable column borders (double-click resets to default) */}
+        <div
+          className={`col-resizer resizer-syms ${dragging === 'syms' ? 'dragging' : ''}`}
+          title="按住左右拖动调整交易对列表宽度，双击恢复默认"
+          onPointerDown={(e) => startResize('syms', e)}
+          onDoubleClick={() => setLayout((p) => ({ ...p, syms: DEFAULT_LAYOUT.syms }))}
+        />
+        <div
+          className={`col-resizer resizer-book ${dragging === 'book' ? 'dragging' : ''}`}
+          title="按住左右拖动调整盘口宽度，双击恢复默认"
+          onPointerDown={(e) => startResize('book', e)}
+          onDoubleClick={() => setLayout((p) => ({ ...p, book: DEFAULT_LAYOUT.book }))}
+        />
+        <div
+          className={`col-resizer resizer-ticket ${dragging === 'ticket' ? 'dragging' : ''}`}
+          title="按住左右拖动调整下单区宽度，双击恢复默认"
+          onPointerDown={(e) => startResize('ticket', e)}
+          onDoubleClick={() => setLayout((p) => ({ ...p, ticket: DEFAULT_LAYOUT.ticket }))}
+        />
         {/* Left symbol sidebar */}
         <aside className="syms-col">
           <div style={{ padding: '10px 10px 8px' }}>
@@ -193,8 +285,9 @@ export function TradePage() {
 
           <CandleChart instId={selectedInstId} tickSz={ins?.tickSz || '0.01'} theme={app.theme} />
 
+          <div className={`row-resizer ${dragging === 'bottom' ? 'dragging' : ''}`} title="按住上下拖动调整图表与委托区高度，双击恢复默认" onPointerDown={(e) => startResize('bottom', e)} onDoubleClick={() => setLayout((p) => ({ ...p, bottom: DEFAULT_LAYOUT.bottom }))} />
           {/* Bottom account panel */}
-          <div className="bottom-panel">
+          <div className="bottom-panel" style={{ height: layout.bottom }}>
             <div className="bottom-panel-head">
               <div className="tabs-line" style={{ borderBottom: 'none' }}>
                 <button className={`tab-line-btn ${bottomTab === 'orders' ? 'active' : ''}`} onClick={() => setBottomTab('orders')}>当前委托<span className="count-pill">{pendingOrders.length}</span></button>

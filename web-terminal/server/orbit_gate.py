@@ -1,23 +1,28 @@
 #!/usr/bin/env python3
 """
-Orbit numeric passcode gate (stdlib only).
+Orbit single-superadmin login gate (Python stdlib only).
 
-- Binds ONLY to 127.0.0.1:8765; reachable externally exclusively via nginx locations.
-- Passcode is stored ONLY as PBKDF2-HMAC-SHA256 (200,000 iterations, random 16B salt).
-- Session token: "<exp>.<nonce>.<hmac-sha256(secret, exp.nonce)>" in an HttpOnly/Secure/SameSite=Strict cookie.
+- Binds ONLY to 127.0.0.1:8765; reachable externally exclusively via nginx auth_request.
+- Exactly ONE account (super admin). No registration, NO HTTP endpoint to change credentials.
+- Password stored ONLY as PBKDF2-HMAC-SHA256 (600,000 iterations, random 16-byte salt) in
+  /etc/nginx/orbit-gate/config.json (0600 root:root). Username also stored in that 0600 file.
+- Constant-time username + password comparison; uniform error messages.
+- Session token: "<exp>.<nonce>.<hmac-sha256(secret, exp.nonce)>" in HttpOnly/Secure/SameSite=Strict
+  cookie with 30-day Max-Age (survives browser close) + sliding renewal on /status.
 - Anti-bruteforce: per-IP 5 failures within 5 min -> 15 min lockout; nginx limit_req on top.
 - Logout revokes the specific token server-side (in-memory revocation set).
-- CLI:
-    python3 orbit_gate.py setpass          # interactive prompt (no shell history)
-    python3 orbit_gate.py setpass 123456   # direct argument
-    python3 orbit_gate.py serve            # run HTTP service
+- Changing password via CLI rotates hmac_secret -> instantly invalidates ALL existing sessions.
+
+CLI (requires root SSH access to server, never exposed over HTTP):
+    python3 orbit_gate.py setpass                 # interactive prompt (no shell history)
+    python3 orbit_gate.py setcred-stdin           # JSON {username, password} on stdin (no args/history)
+    python3 orbit_gate.py serve                   # run internal HTTP service
 """
 import getpass
 import hashlib
 import hmac
 import json
 import os
-import re
 import secrets
 import sys
 import threading
@@ -30,18 +35,27 @@ CONF_PATH = os.path.join(CONF_DIR, "config.json")
 HOST = "127.0.0.1"
 PORT = 8765
 COOKIE_NAME = "orbit_gate"
-DEFAULT_ITERATIONS = 200000
-SESSION_DAYS = 7
+DEFAULT_ITERATIONS = 600000
+SESSION_DAYS = 30
 MAX_FAILURES = 5
 FAIL_WINDOW = 300
 LOCK_SECONDS = 900
-PIN_RE = re.compile(r"^\d{4,16}$")
 
 
-def pbkdf2_hex(pin: str, salt_hex: str, iterations: int) -> str:
+def pbkdf2_hex(password: str, salt_hex: str, iterations: int) -> str:
     return hashlib.pbkdf2_hmac(
-        "sha256", pin.encode("utf-8"), bytes.fromhex(salt_hex), iterations
+        "sha256", password.encode("utf-8"), bytes.fromhex(salt_hex), iterations
     ).hex()
+
+
+def validate_username(username: str):
+    if not isinstance(username, str) or not (6 <= len(username) <= 64):
+        raise SystemExit("错误：用户名长度须为 6–64 个字符")
+
+
+def validate_password(password: str):
+    if not isinstance(password, str) or len(password) < 16 or len(password) > 128:
+        raise SystemExit("错误：密码长度须为 16–128 个字符（高强度要求）")
 
 
 class GateState:
@@ -51,9 +65,9 @@ class GateState:
         self.cfg = None
         self.cfg_mtime = -1
         self.secret = b""
-        self.failures = {}   # ip -> list[float]
+        self.failures = {}      # ip -> list[float]
         self.locked_until = {}  # ip -> float
-        self.revoked = {}    # token -> exp_ts
+        self.revoked = {}       # token -> expire_ts
         self.load_cfg(force=True)
 
     def load_cfg(self, force=False):
@@ -68,9 +82,9 @@ class GateState:
         self.cfg = cfg
         self.cfg_mtime = st.st_mtime_ns
         self.secret = bytes.fromhex(cfg["hmac_secret"])
-        # Passcode changed: clear stale IP lockouts so owner isn't locked out after reset
-        self.failures.clear()
-        self.locked_until.clear()
+        with self.lock:
+            self.failures.clear()
+            self.locked_until.clear()
 
     def make_token(self) -> tuple[str, int]:
         exp = int(time.time()) + SESSION_DAYS * 86400
@@ -78,6 +92,9 @@ class GateState:
         body = f"{exp}.{nonce}"
         sig = hmac.new(self.secret, body.encode(), hashlib.sha256).hexdigest()
         return f"{body}.{sig}", exp
+
+    def cookie_str(self, token: str, max_age: int) -> str:
+        return f"{COOKIE_NAME}={token}; Path=/; Max-Age={max_age}; HttpOnly; Secure; SameSite=Strict"
 
     def check_token(self, token: str | None) -> tuple[bool, int]:
         self.load_cfg()
@@ -87,7 +104,7 @@ class GateState:
         if len(parts) != 3:
             return False, 0
         exp_s, nonce, sig = parts
-        if not exp_s.isdigit():
+        if not exp_s.isdigit() or len(nonce) != 32:
             return False, 0
         exp = int(exp_s)
         now = int(time.time())
@@ -109,36 +126,42 @@ class GateState:
             self.revoked = {t: e for t, e in self.revoked.items() if e > now}
             self.revoked[token] = now + SESSION_DAYS * 86400
 
-    def verify_pin(self, ip: str, pin: str) -> tuple[int, dict]:
+    def verify_login(self, ip: str, username, password) -> tuple[int, dict]:
         self.load_cfg()
         now = time.time()
 
         if not self.verify_sem.acquire(blocking=False):
-            return 429, {"ok": False, "busy": True, "retryAfter": 3, "msg": "验证请求繁忙，请 3 秒后再试"}
+            return 429, {"ok": False, "busy": True, "retryAfter": 3, "msg": "登录验证繁忙，请 3 秒后再试"}
         try:
             with self.lock:
                 until = self.locked_until.get(ip, 0)
                 if until > now:
                     rem = int(until - now) + 1
-                    return 429, {"ok": False, "locked": True, "retryAfter": rem, "msg": f"输错次数过多，已临时锁定，请 {max(1, rem // 60)} 分钟后再试"}
+                    return 429, {"ok": False, "locked": True, "retryAfter": rem, "msg": f"失败次数过多，已临时锁定，请约 {max(1, (rem + 59) // 60)} 分钟后再试"}
 
-            if not isinstance(pin, str) or not PIN_RE.match(pin):
-                return 400, {"ok": False, "msg": "口令须为 4–16 位纯数字"}
-
-            expected = self.cfg["pin_hash"]
+            # Always run full PBKDF2 before returning to avoid timing side channels
+            u = username if isinstance(username, str) else ""
+            p = password if isinstance(password, str) else ""
+            u_ok = hmac.compare_digest(u.encode("utf-8"), str(self.cfg["username"]).encode("utf-8"))
+            expected = self.cfg["pass_hash"]
             salt = self.cfg["salt"]
             iters = int(self.cfg.get("iterations", DEFAULT_ITERATIONS))
-            ok = hmac.compare_digest(pbkdf2_hex(pin, salt, iters), expected)
+            computed = pbkdf2_hex(p, salt, iters)
+            p_ok = hmac.compare_digest(computed, expected)
+            shape_ok = (6 <= len(u) <= 64) and (1 <= len(p) <= 128)
+            ok = u_ok and p_ok and shape_ok
+
             if ok:
                 with self.lock:
                     self.failures.pop(ip, None)
                     self.locked_until.pop(ip, None)
                 token, exp = self.make_token()
-                cookie = f"{COOKIE_NAME}={token}; Path=/; Max-Age={SESSION_DAYS * 86400}; HttpOnly; Secure; SameSite=Strict"
-                return 200, {"ok": True, "expiresAt": exp, "_set_cookie": cookie}
+                return 200, {
+                    "ok": True, "unlocked": True, "expiresAt": exp,
+                    "_set_cookie": self.cookie_str(token, SESSION_DAYS * 86400),
+                }
 
-            # Failure path
-            time.sleep(0.35)
+            time.sleep(0.4)
             with self.lock:
                 arr = [t for t in self.failures.get(ip, []) if now - t < FAIL_WINDOW]
                 arr.append(now)
@@ -148,7 +171,7 @@ class GateState:
                     self.locked_until[ip] = now + LOCK_SECONDS
                     self.failures[ip] = []
                     return 429, {"ok": False, "locked": True, "retryAfter": LOCK_SECONDS, "msg": f"连续输错 {MAX_FAILURES} 次，已锁定 15 分钟"}
-                return 401, {"ok": False, "remaining": remaining, "msg": f"口令错误，还可尝试 {remaining} 次"}
+                return 401, {"ok": False, "remaining": remaining, "msg": f"账号或密码错误，还可尝试 {remaining} 次"}
         finally:
             self.verify_sem.release()
 
@@ -167,11 +190,10 @@ def extract_cookie(header: str | None, name: str) -> str | None:
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "OrbitGate/1.0"
+    server_version = "OrbitAuth/1.0"
     sys_version = ""
 
     def log_message(self, fmt, *args):
-        # Never write access logs from this internal service
         pass
 
     def _send_json(self, status: int, obj: dict, extra_cookie: str | None = None):
@@ -187,6 +209,13 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _method_not_allowed(self):
+        self._send_json(405, {"ok": False, "msg": "method not allowed"})
+
+    do_PUT = _method_not_allowed
+    do_PATCH = _method_not_allowed
+    do_DELETE = _method_not_allowed
+
     def do_GET(self):
         path = urlparse(self.path).path
         token = extract_cookie(self.headers.get("Cookie"), COOKIE_NAME)
@@ -196,20 +225,16 @@ class Handler(BaseHTTPRequestHandler):
         if path in ("/check", "/status"):
             ok, exp = STATE.check_token(token)
             if path == "/check":
-                # Subrequest for nginx auth_request: status code only
-                body = b""
                 self.send_response(200 if ok else 401)
                 self.send_header("Content-Length", "0")
-                if ok:
-                    # Sliding renewal header consumed by auth_request_set if needed
-                    self.send_header("X-Gate-Expires", str(exp))
                 self.end_headers()
             else:
                 if ok:
-                    fresh, _ = STATE.make_token()
-                    # Renew session cookie on status check (sliding session)
-                    cookie = f"{COOKIE_NAME}={fresh}; Path=/; Max-Age={SESSION_DAYS * 86400}; HttpOnly; Secure; SameSite=Strict"
-                    self._send_json(200, {"ok": True, "unlocked": True, "expiresAt": exp}, extra_cookie=cookie)
+                    fresh, fresh_exp = STATE.make_token()
+                    self._send_json(
+                        200, {"ok": True, "unlocked": True, "expiresAt": fresh_exp},
+                        extra_cookie=STATE.cookie_str(fresh, SESSION_DAYS * 86400),
+                    )
                 else:
                     self._send_json(200, {"ok": True, "unlocked": False})
             return
@@ -220,10 +245,14 @@ class Handler(BaseHTTPRequestHandler):
         token = extract_cookie(self.headers.get("Cookie"), COOKIE_NAME)
         if path == "/logout":
             STATE.revoke(token)
-            cookie = f"{COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Strict"
-            self._send_json(200, {"ok": True}, extra_cookie=cookie)
+            self._send_json(200, {"ok": True}, extra_cookie=STATE.cookie_str("", 0))
             return
-        if path == "/verify":
+        if path == "/login":
+            # Require JSON content type (prevents cross-site form CSRF)
+            ctype = (self.headers.get("Content-Type") or "").lower()
+            if not ctype.startswith("application/json"):
+                self._send_json(415, {"ok": False, "msg": "仅接受 application/json 登录请求"})
+                return
             try:
                 length = int(self.headers.get("Content-Length") or "0")
             except ValueError:
@@ -236,33 +265,32 @@ class Handler(BaseHTTPRequestHandler):
             except Exception:
                 self._send_json(400, {"ok": False, "msg": "请求格式错误"})
                 return
+            if not isinstance(payload, dict):
+                self._send_json(400, {"ok": False, "msg": "请求格式错误"})
+                return
             ip = self.headers.get("X-Real-IP") or self.client_address[0]
-            status, res = STATE.verify_pin(ip, payload.get("pin"))
+            status, res = STATE.verify_login(ip, payload.get("username"), payload.get("password"))
             self._send_json(status, res)
             return
+        # Explicitly NO /setpass or user-management HTTP route exists
         self._send_json(404, {"ok": False, "msg": "not found"})
 
 
-def set_passcode(pin: str):
-    if not PIN_RE.match(pin or ""):
-        raise SystemExit("错误：口令必须是 4–16 位纯数字")
+def write_credentials(username: str, password: str):
+    validate_username(username)
+    validate_password(password)
     os.makedirs(CONF_DIR, mode=0o700, exist_ok=True)
     os.chmod(CONF_DIR, 0o700)
-    cfg = {}
-    if os.path.exists(CONF_PATH):
-        try:
-            with open(CONF_PATH, "r", encoding="utf-8") as f:
-                cfg = json.load(f)
-        except Exception:
-            cfg = {}
-    salt = secrets.token_hex(16)  # fresh salt on every passcode change
+    salt = secrets.token_hex(16)
     iterations = DEFAULT_ITERATIONS
-    cfg.update({
+    cfg = {
+        "username": username,
         "salt": salt,
-        "pin_hash": pbkdf2_hex(pin, salt, iterations),
+        "pass_hash": pbkdf2_hex(password, salt, iterations),
         "iterations": iterations,
-        "hmac_secret": cfg.get("hmac_secret") or secrets.token_hex(32),
-    })
+        # Rotate HMAC secret on credential change -> invalidates all previously issued cookies
+        "hmac_secret": secrets.token_hex(32),
+    }
     tmp = CONF_PATH + ".tmp"
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     try:
@@ -273,10 +301,11 @@ def set_passcode(pin: str):
         os.chmod(tmp, 0o600)
         os.replace(tmp, CONF_PATH)
         os.chmod(CONF_PATH, 0o600)
+        os.chown(CONF_PATH, 0, 0)
     finally:
         if os.path.exists(tmp):
             os.remove(tmp)
-    print("已更新访问口令（仅存储 PBKDF2-SHA256 哈希，未保存明文）。下次登录新口令立即生效。")
+    print("已更新超级管理员账号凭据（PBKDF2-SHA256 60万次哈希存储，所有旧会话已失效）。")
 
 
 def main():
@@ -284,19 +313,23 @@ def main():
     if cmd == "serve":
         server = ThreadingHTTPServer((HOST, PORT), Handler)
         server.daemon_threads = True
-        print(f"orbit-gate listening on {HOST}:{PORT}", flush=True)
+        print(f"orbit-gate auth service listening on {HOST}:{PORT}", flush=True)
         server.serve_forever()
     elif cmd == "setpass":
-        if len(sys.argv) >= 3:
-            pin = sys.argv[2].strip()
-        else:
-            pin = getpass.getpass("请输入新的数字口令（4–16位，不显示输入）: ").strip()
-            pin2 = getpass.getpass("再次输入确认: ").strip()
-            if pin != pin2:
-                raise SystemExit("两次输入不一致，未修改")
-        set_passcode(pin)
+        print("当前账号的用户名保持不变，只重置密码（也可用 setcred-stdin 同时改用户名）。")
+        with open(CONF_PATH, "r", encoding="utf-8") as f:
+            cur_user = json.load(f)["username"]
+        pwd = getpass.getpass("请输入新的超管密码（至少16位，不显示输入）: ")
+        pwd2 = getpass.getpass("再次输入确认: ")
+        if pwd != pwd2:
+            raise SystemExit("两次输入不一致，未修改")
+        write_credentials(cur_user, pwd)
+    elif cmd == "setcred-stdin":
+        raw = sys.stdin.read(4096)
+        payload = json.loads(raw)
+        write_credentials(str(payload.get("username") or ""), str(payload.get("password") or ""))
     else:
-        raise SystemExit("用法: orbit_gate.py [serve|setpass [数字口令]]")
+        raise SystemExit("用法: orbit_gate.py [serve|setpass|setcred-stdin]")
 
 
 if __name__ == "__main__":
