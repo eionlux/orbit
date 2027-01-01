@@ -54,7 +54,7 @@ export function TpSlModal({ target, onClose }: { target: TpSlTarget | null; onCl
   const mine = pendingAlgos.filter((a) => a.instId === target.instId && (a.tpTriggerPx || a.slTriggerPx));
 
   const submit = async () => {
-    if (!activeCred) return notify('info', '请先解锁 API 账户');
+    if (!activeCred) return notify('info', '请先绑定 API 账户（右上角设置）');
     const tp = Number(tpPrice) || 0;
     const sl = Number(slPrice) || 0;
     if (tp <= 0 && sl <= 0) return notify('error', '请至少填写止盈触发价或止损触发价之一');

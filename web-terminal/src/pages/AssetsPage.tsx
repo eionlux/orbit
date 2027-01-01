@@ -29,8 +29,8 @@ export function AssetsPage() {
       <div className="page-wrap">
         <h1 className="page-title">资产中心</h1>
         <div className="panel state-box mt16">
-          <div className="mb12">请先解锁 API 保险库以查看与操作资产</div>
-          <button className="btn btn-primary btn-sm" onClick={() => navigate('settings')}>去解锁 / 添加 API 账户</button>
+          <div className="mb12">绑定 API 账户后即可查看与操作资产</div>
+          <button className="btn btn-primary btn-sm" onClick={() => navigate('settings')}>去添加 API 账户</button>
         </div>
       </div>
     );

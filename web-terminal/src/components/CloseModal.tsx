@@ -45,7 +45,7 @@ export function CloseModal({ pos, onClose }: { pos: Position | null; onClose: ()
   const roe = pnl !== null ? estimateReturnPct({ pnl, entryPx: pos.avgPx, size: qty, ins, marginSlice }) : null;
 
   const submit = async () => {
-    if (!activeCred) return notify('info', '请先解锁 API 账户');
+    if (!activeCred) return notify('info', '请先绑定 API 账户（右上角设置）');
     if (qty <= 0) return notify('error', '平仓数量必须大于 0');
     if (ordType === 'limit' && Number(pxStr) <= 0) return notify('error', '请输入有效的限价平仓价格');
 

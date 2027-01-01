@@ -18,7 +18,7 @@ export function AmendOrderModal({ order, onClose }: { order: OrderRec | null; on
   const ins = instruments[order.instId];
 
   const submit = async () => {
-    if (!activeCred) return notify('info', '请先解锁 API 账户');
+    if (!activeCred) return notify('info', '请先绑定 API 账户（右上角设置）');
     const nPx = Number(px) || 0;
     const nSz = Number(sz) || 0;
     if (nPx <= 0 && nSz <= 0) return notify('error', '请填写新的价格或数量');
@@ -61,7 +61,7 @@ export function AmendOrderModal({ order, onClose }: { order: OrderRec | null; on
 }
 
 export async function cancelOrderById(app: ReturnType<typeof useApp>, order: OrderRec) {
-  if (!app.activeCred) return app.notify('info', '请先解锁 API 账户');
+  if (!app.activeCred) return app.notify('info', '请先绑定 API 账户（右上角设置）');
   const ok = await app.confirmAction({
     title: '确认撤销委托',
     lines: [['交易对', order.instId], ['方向/类型', `${order.side === 'buy' ? '买入' : '卖出'} · ${order.ordType}`], ['委托价格 / 数量', `${order.px || '市价'} / ${order.sz}`]],
@@ -80,7 +80,7 @@ export async function cancelOrderById(app: ReturnType<typeof useApp>, order: Ord
 
 /** Execute 反手 (Reverse): close full position via close-position, then open opposite same size. */
 export async function executeReverse(app: ReturnType<typeof useApp>, pos: Position) {
-  if (!app.activeCred) return app.notify('info', '请先解锁 API 账户');
+  if (!app.activeCred) return app.notify('info', '请先绑定 API 账户（右上角设置）');
   const ins = app.instruments[pos.instId];
   const isSpot = pos.instType === 'SPOT' || !pos.instId.endsWith('-SWAP');
   if (isSpot) return app.notify('info', '现货不支持「反手」合约操作，请使用卖出或平仓');

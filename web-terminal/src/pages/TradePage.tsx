@@ -131,7 +131,7 @@ export function TradePage() {
   const filteredAlgos = posFilterInstOnly ? pendingAlgos.filter((a) => a.instId === selectedInstId) : pendingAlgos;
 
   const cancelAll = async () => {
-    if (!activeCred) return notify('info', '请先解锁 API 账户');
+    if (!activeCred) return notify('info', '请先绑定 API 账户（右上角设置）');
     if (!pendingOrders.length) return notify('info', '当前没有可撤销的挂单');
     const ok = await confirmAction({
       title: '一键撤销全部当前挂单',
@@ -152,7 +152,7 @@ export function TradePage() {
   };
 
   const cancelAlgo = async (a: AlgoOrder) => {
-    if (!activeCred) return notify('info', '请先解锁 API 账户');
+    if (!activeCred) return notify('info', '请先绑定 API 账户（右上角设置）');
     const ok = await confirmAction({ title: '撤销策略单', lines: [[`交易对`, a.instId], ['数量', a.sz || a.closeFraction || '--'], ['止盈 / 止损', `${a.tpTriggerPx || '--'} / ${a.slTriggerPx || '--'}`]], confirmText: '撤销策略' });
     if (!ok) return;
     try {
@@ -308,8 +308,8 @@ export function TradePage() {
             <div className="bottom-panel-body">
               {!activeCred ? (
                 <div className="state-box flex" style={{ flexDirection: 'column', gap: 10, padding: '28px 16px' }}>
-                  <span>解锁 API 保险库后即可查看委托、仓位、资产与交易操作</span>
-                  <div className="flex gap8"><button className="btn btn-primary btn-sm" onClick={() => navigate('settings')}>解锁 / 添加 API 账户</button><button className="btn btn-sm" onClick={() => app.navigate('markets')}>先逛逛行情</button></div>
+                  <span>绑定 API 账户后即可自动查看委托、仓位、资产与交易操作</span>
+                  <div className="flex gap8"><button className="btn btn-primary btn-sm" onClick={() => navigate('settings')}>添加 / 管理 API 账户</button><button className="btn btn-sm" onClick={() => app.navigate('markets')}>先逛逛行情</button></div>
                 </div>
               ) : bottomTab === 'orders' ? (
                 filteredPending.length === 0 ? <div className="state-box">暂无当前挂单</div> : (

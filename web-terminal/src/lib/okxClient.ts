@@ -154,7 +154,7 @@ async function request<T = any>(
       }
       if (String(json.code) === 'GATE_LOCKED') {
         try { window.dispatchEvent(new CustomEvent('orbit:gate-locked')); } catch { /* noop */ }
-        throw new OkxException('访问口令未解锁或会话已锁定', 'GATE_LOCKED');
+        throw new OkxException('未登录或会话已过期', 'GATE_LOCKED');
       }
       if (String(json.code) === '0') {
         // Order endpoints return HTTP 200 + code=0 but per-item sCode != 0

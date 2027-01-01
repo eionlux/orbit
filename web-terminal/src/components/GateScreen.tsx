@@ -114,7 +114,7 @@ export function GateScreen() {
           {error && (
             <div className="error-banner mb12" style={{ fontSize: 12, padding: '8px 10px', display: 'block' }}>
               {error}
-              {cooldown > 0 && <div className="mt4 num-strong" style={{ fontSize: 13, color: 'var(--down)' }}>解锁冷却倒计时：{fmtCountdown(cooldown)}</div>}
+              {cooldown > 0 && <div className="mt4 num-strong" style={{ fontSize: 13, color: 'var(--down)' }}>锁定倒计时：{fmtCountdown(cooldown)}</div>}
             </div>
           )}
 

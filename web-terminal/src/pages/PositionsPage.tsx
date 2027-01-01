@@ -88,8 +88,8 @@ export function PositionsPage() {
 
       {!activeCred ? (
         <div className="panel state-box">
-          <div className="mb12">请先解锁 API 保险库查看持仓</div>
-          <button className="btn btn-primary btn-sm" onClick={() => navigate('settings')}>解锁 / 绑定 API</button>
+          <div className="mb12">绑定 API 账户后即可自动查看持仓</div>
+          <button className="btn btn-primary btn-sm" onClick={() => navigate('settings')}>添加 / 管理 API</button>
         </div>
       ) : (
         <>

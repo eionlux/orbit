@@ -147,7 +147,7 @@ export function OrderTicket({ instId, pickedPrice }: { instId: string; pickedPri
   };
 
   const applyLeverage = async () => {
-    if (!activeCred || !ins) return app.notify('info', '请先解锁 API 账户后再同步杠杆设置');
+    if (!activeCred || !ins) return app.notify('info', '请先绑定 API 账户后再同步杠杆设置');
     const leverInt = Math.max(1, Math.min(125, Math.round(leverage)));
     const ok = await confirmAction({
       title: '设置 OKX 账户杠杆倍数',
@@ -183,7 +183,7 @@ export function OrderTicket({ instId, pickedPrice }: { instId: string; pickedPri
       spotBaseAvailable: baseBalance, base: ins?.base || '',
     });
     if (!activeCred) {
-      notify('info', '请先解锁或添加 API 账户');
+      notify('info', '请先添加或启用 API 账户');
       navigate('settings');
       return;
     }
@@ -432,7 +432,7 @@ export function OrderTicket({ instId, pickedPrice }: { instId: string; pickedPri
       <div className="between mb12" style={{ fontSize: 12 }}>
         <span className="txt-2">可用余额</span>
         <div className="flex gap6">
-          <span className="num-strong">{accountReady ? availDisplay : (activeCred ? '加载中…' : '--（未解锁）')}</span>
+          <span className="num-strong">{accountReady ? availDisplay : (activeCred ? '加载中…' : '--（未绑定）')}</span>
           <button className="btn btn-ghost btn-xs" title="资金划转" onClick={() => navigate('assets', { tab: 'transfer' })}><ArrowLeftRight size={12} /></button>
         </div>
       </div>

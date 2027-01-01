@@ -7,7 +7,7 @@ import { privGet } from '../lib/okxClient';
 
 export function HomePage() {
   const app = useApp();
-  const { account, positions, pendingOrders, instruments, tickers, watchlist, activeCred, navigate, setSelectedInstId, markPrices } = app;
+  const { account, positions, pendingOrders, instruments, tickers, watchlist, activeCred, navigate, setSelectedInstId, markPrices, legacyLockedCount } = app;
   const [hideAsset, setHideAsset] = useState(false);
   const [fundingTotalUsd, setFundingTotalUsd] = useState<number | null>(null);
   const [moverTab, setMoverTab] = useState<'vol' | 'gain' | 'loss'>('vol');
@@ -52,8 +52,8 @@ export function HomePage() {
 
       {!activeCred && (
         <div className="error-banner mb16" style={{ justifyContent: 'space-between' }}>
-          <div><strong>API 保险库未解锁</strong><div className="hint">行情与 K 线可直接使用；解锁 API 账户后即可查看资产、下单、划转、提币与止盈止损。</div></div>
-          <button className="btn btn-primary btn-sm" onClick={() => window.dispatchEvent(new CustomEvent('orbit:open-unlock'))}><Lock size={13} /> 立即解锁</button>
+          <div><strong>{legacyLockedCount > 0 ? '旧 API 账户待迁移' : '尚未启用 API 账户'}</strong><div className="hint">行情与 K 线可直接使用；{legacyLockedCount > 0 ? '在设置页输入一次旧主密码迁移后即可永久免密使用' : '添加 API 账户后自动生效，即可查看资产、下单、划转、提币与止盈止损'}。</div></div>
+          <button className="btn btn-primary btn-sm" onClick={() => navigate('settings')}>{legacyLockedCount > 0 ? '去迁移账户' : '绑定 API 账户'}</button>
         </div>
       )}
 

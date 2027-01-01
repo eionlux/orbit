@@ -1,14 +1,15 @@
 /**
- * Local API credential vault using Web Crypto (PBKDF2-SHA256 + AES-256-CBC).
- * Mirrors Orbit App security model:
- * - Master password + random salt (16B), PBKDF2 250,000 iterations
- * - AES-256-CBC with fresh random IV (16B) per encryption
- * - Ciphertext + IV + salt + iter count stored in localStorage; plaintext ONLY in memory
- * - Secrets never logged to console, never sent to our server; browser signs OKX requests locally.
+ * Local API credential storage using Web Crypto (AES-256-CBC) with a per-device key.
+ * - No master password required: a random 256-bit device key is generated once per browser
+ *   and used to encrypt credentials stored in localStorage.
+ * - Access to this browser storage is protected by the server-side superadmin login gate.
+ * - Secrets are never logged to console, never sent to our server; OKX HMAC signs locally.
+ * - Legacy PBKDF2 master-password records (kdfIter > 0) remain supported only for one-time migration.
  */
 import { ApiCredential, StoredProfileMeta } from '../types';
 
 const LS_PROFILES = 'orbit_web_profiles_v1';
+const LS_DEVICE_KEY = 'orbit_device_aes_key_v1';
 export const KDF_ITERATIONS = 250000;
 
 function toB64(buf: ArrayBuffer | Uint8Array): string {
@@ -31,7 +32,7 @@ function randomBytes(n: number): Uint8Array {
   return b;
 }
 
-async function deriveKey(password: string, salt: Uint8Array, iterations: number): Promise<CryptoKey> {
+async function deriveLegacyKey(password: string, salt: Uint8Array, iterations: number): Promise<CryptoKey> {
   const material = await crypto.subtle.importKey(
     'raw',
     new TextEncoder().encode(password) as BufferSource,
@@ -48,14 +49,31 @@ async function deriveKey(password: string, salt: Uint8Array, iterations: number)
   );
 }
 
-export async function encryptCredential(
+async function getDeviceKey(): Promise<CryptoKey> {
+  let rawB64 = localStorage.getItem(LS_DEVICE_KEY);
+  if (!rawB64) {
+    const raw = randomBytes(32);
+    rawB64 = toB64(raw);
+    localStorage.setItem(LS_DEVICE_KEY, rawB64);
+  }
+  return crypto.subtle.importKey(
+    'raw',
+    fromB64(rawB64) as BufferSource,
+    { name: 'AES-CBC' },
+    false,
+    ['encrypt', 'decrypt'],
+  );
+}
+
+export function isDeviceProfile(p: StoredProfileMeta): boolean {
+  return Number(p.kdfIter) === 0;
+}
+
+export async function encryptCredentialDevice(
   cred: ApiCredential,
-  password: string,
-  meta?: { id?: string; saltB64?: string },
-): Promise<Omit<StoredProfileMeta, 'label' | 'keyHint' | 'demoTrading' | 'createdAt'>> {
-  if (!password || password.length < 4) throw new Error('加密密码至少 4 位');
-  const salt = meta?.saltB64 ? fromB64(meta.saltB64) : randomBytes(16);
-  const key = await deriveKey(password, salt, KDF_ITERATIONS);
+  meta?: { id?: string },
+): Promise<Pick<StoredProfileMeta, 'id' | 'ciphertext' | 'iv' | 'kdfSalt' | 'kdfIter'>> {
+  const key = await getDeviceKey();
   const iv = randomBytes(16);
   const plain = new TextEncoder().encode(JSON.stringify(cred));
   const ct = await crypto.subtle.encrypt({ name: 'AES-CBC', iv: iv as BufferSource }, key, plain as BufferSource);
@@ -63,17 +81,14 @@ export async function encryptCredential(
     id: meta?.id || crypto.randomUUID(),
     ciphertext: toB64(ct),
     iv: toB64(iv),
-    kdfSalt: toB64(salt),
-    kdfIter: KDF_ITERATIONS,
+    kdfSalt: '',
+    kdfIter: 0,
   };
 }
 
-export async function decryptCredential(
-  profile: StoredProfileMeta,
-  password: string,
-): Promise<ApiCredential> {
-  const salt = fromB64(profile.kdfSalt);
-  const key = await deriveKey(password, salt, profile.kdfIter || KDF_ITERATIONS);
+export async function decryptCredentialDevice(profile: StoredProfileMeta): Promise<ApiCredential> {
+  if (!isDeviceProfile(profile)) throw new Error('非免密设备密钥格式');
+  const key = await getDeviceKey();
   try {
     const pt = await crypto.subtle.decrypt(
       { name: 'AES-CBC', iv: fromB64(profile.iv) as BufferSource },
@@ -81,12 +96,28 @@ export async function decryptCredential(
       fromB64(profile.ciphertext) as BufferSource,
     );
     const obj = JSON.parse(new TextDecoder().decode(pt)) as ApiCredential;
-    if (!obj || !obj.apiKey || !obj.secret || obj.passphrase === undefined) {
-      throw new Error('bad payload');
-    }
+    if (!obj || !obj.apiKey || !obj.secret || obj.passphrase === undefined) throw new Error('bad payload');
     return obj;
   } catch {
-    throw new Error('密码错误或密文已损坏');
+    throw new Error('本地密文解密失败');
+  }
+}
+
+/** Legacy master-password decryption — kept ONLY for one-time migration of old vaults */
+export async function decryptCredentialLegacy(profile: StoredProfileMeta, password: string): Promise<ApiCredential> {
+  const salt = fromB64(profile.kdfSalt);
+  const key = await deriveLegacyKey(password, salt, profile.kdfIter || KDF_ITERATIONS);
+  try {
+    const pt = await crypto.subtle.decrypt(
+      { name: 'AES-CBC', iv: fromB64(profile.iv) as BufferSource },
+      key,
+      fromB64(profile.ciphertext) as BufferSource,
+    );
+    const obj = JSON.parse(new TextDecoder().decode(pt)) as ApiCredential;
+    if (!obj || !obj.apiKey || !obj.secret || obj.passphrase === undefined) throw new Error('bad payload');
+    return obj;
+  } catch {
+    throw new Error('旧主密码错误或密文已损坏');
   }
 }
 
@@ -105,11 +136,6 @@ export function saveProfiles(list: StoredProfileMeta[]): void {
   localStorage.setItem(LS_PROFILES, JSON.stringify(list));
 }
 
-/**
- * Unlock all profiles in the same vault using the same master password:
- * try decrypting profile with password; for profiles saved with a different
- * password we re-encrypt them with the current vault password when unlocked individually.
- */
 export function maskKeyHint(apiKey: string): string {
   if (!apiKey) return '';
   if (apiKey.length <= 8) return apiKey.slice(0, 3) + '****';

@@ -3,14 +3,13 @@ import {
   AccountConfig, AccountSnapshot, AlgoOrder, ApiCredential, Fill, FundingBalance,
   Instrument, OrderRec, PageKey, Position, StoredProfileMeta, ThemeMode, Ticker,
 } from '../types';
-import { decryptCredential, encryptCredential, loadProfiles, maskKeyHint, saveProfiles } from '../lib/crypto';
+import { decryptCredentialDevice, decryptCredentialLegacy, encryptCredentialDevice, isDeviceProfile, loadProfiles, maskKeyHint, saveProfiles } from '../lib/crypto';
 import { pubGet, privGet } from '../lib/okxClient';
 import { okxWs } from '../lib/wsClient';
 
 const LS_ACTIVE_PROFILE = 'orbit_active_profile_id';
 const LS_WATCH = 'orbit_web_watchlist';
 const LS_THEME = 'orbit_web_theme';
-const LS_AUTOLOCK = 'orbit_web_autolock_min';
 
 const dNum = (v: unknown): number => {
   const n = Number(v);
@@ -104,13 +103,11 @@ interface AppContextValue {
   activeProfileId: string | null;
   activeCred: ApiCredential | null;
   activeLabel: string;
-  unlockVault: (password: string) => Promise<number>;
-  lockVault: () => void;
-  saveProfile: (cred: ApiCredential, masterPassword: string) => Promise<StoredProfileMeta>;
+  legacyLockedCount: number;
+  migrateLegacyProfiles: (oldPassword: string) => Promise<number>;
+  saveProfile: (cred: ApiCredential) => Promise<StoredProfileMeta>;
   removeProfile: (id: string) => void;
   setActiveProfile: (id: string) => void;
-  autoLockMinutes: number;
-  setAutoLockMinutes: (m: number) => void;
 
   config: AccountConfig | null;
   account: AccountSnapshot | null;
@@ -188,7 +185,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [profiles, setProfiles] = useState<StoredProfileMeta[]>(() => loadProfiles());
   const [unlocked, setUnlocked] = useState<Record<string, ApiCredential>>({});
   const [activeProfileId, setActiveProfileId] = useState<string | null>(() => localStorage.getItem(LS_ACTIVE_PROFILE));
-  const [autoLockMinutes, setAutoLockMinutesState] = useState<number>(() => Number(localStorage.getItem(LS_AUTOLOCK) ?? '30'));
+
+  useEffect(() => {
+    if (activeProfileId) localStorage.setItem(LS_ACTIVE_PROFILE, activeProfileId);
+    else localStorage.removeItem(LS_ACTIVE_PROFILE);
+  }, [activeProfileId]);
 
   const [config, setConfig] = useState<AccountConfig | null>(null);
   const [account, setAccount] = useState<AccountSnapshot | null>(null);
@@ -395,12 +396,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return () => { cancelled = true; clearInterval(t); };
   }, [gateState]);
 
-  // Vault management
-  const setAutoLockMinutes = useCallback((m: number) => {
-    setAutoLockMinutesState(m);
-    localStorage.setItem(LS_AUTOLOCK, String(m));
-  }, []);
-
+  // Clear in-memory decrypted credentials (used on site logout / lock)
   const wipeUnlocked = useCallback(() => {
     setUnlocked((prev) => {
       for (const k of Object.keys(prev)) {
@@ -412,14 +408,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
-  const lockVault = useCallback(() => {
-    wipeUnlocked();
-    setAccountReady(false);
-    setAccountError(null);
-    notify('info', '保险库已锁定，内存中的密钥已清除');
-  }, [notify, wipeUnlocked]);
-
-  // ---- Numeric passcode gate lifecycle ----
+  // ---- Superadmin login gate lifecycle ----
   const handleGateLockedExternal = useCallback(() => {
     setGateState((cur) => {
       if (cur === 'locked') return cur;
@@ -487,52 +476,75 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setGateState('locked');
   }, [wipeUnlocked]);
 
+  // Auto-decrypt all device-key profiles whenever logged in — zero master-password prompt
   useEffect(() => {
-    if (autoLockMinutes <= 0 || Object.keys(unlocked).length === 0) return;
-    let timer: number;
-    let lastReset = 0;
-    const reset = () => {
-      const now = Date.now();
-      if (now - lastReset < 3000) return;
-      lastReset = now;
-      clearTimeout(timer);
-      timer = window.setTimeout(() => {
-        wipeUnlocked();
-        setAccountReady(false);
-        notify('info', `超过 ${autoLockMinutes} 分钟未操作，已自动锁定保险库`);
-      }, autoLockMinutes * 60000);
-    };
-    reset();
-    window.addEventListener('pointerdown', reset, { passive: true });
-    window.addEventListener('keydown', reset);
-    return () => {
-      clearTimeout(timer);
-      window.removeEventListener('pointerdown', reset);
-      window.removeEventListener('keydown', reset);
-    };
-  }, [autoLockMinutes, unlocked, wipeUnlocked, notify]);
+    if (gateState !== 'unlocked') return;
+    let cancelled = false;
+    (async () => {
+      const decrypted: Record<string, ApiCredential> = {};
+      for (const p of profiles) {
+        if (!isDeviceProfile(p)) continue;
+        try { decrypted[p.id] = await decryptCredentialDevice(p); } catch { /* skip broken ciphertext */ }
+      }
+      if (cancelled) return;
+      setUnlocked((prev) => {
+        const merged: Record<string, ApiCredential> = {};
+        // Keep currently unlocked non-device entries (e.g. just-migrated) only if still in profiles
+        for (const p of profiles) {
+          if (prev[p.id]) merged[p.id] = prev[p.id];
+        }
+        for (const [k, v] of Object.entries(decrypted)) {
+          if (merged[k] && merged[k] !== v) { merged[k].secret = ''; merged[k].apiKey = ''; }
+          merged[k] = v;
+        }
+        for (const k of Object.keys(prev)) {
+          if (!merged[k]) { prev[k].secret = ''; prev[k].apiKey = ''; }
+        }
+        return merged;
+      });
+      setActiveProfileId((cur) => (cur && decrypted[cur]) ? cur : (profiles.find((p) => decrypted[p.id])?.id || cur));
+    })();
+    return () => { cancelled = true; };
+  }, [profiles, gateState]);
 
-  const unlockVault = useCallback(async (password: string): Promise<number> => {
+  const legacyLockedCount = useMemo(
+    () => profiles.filter((p) => !isDeviceProfile(p)).length,
+    [profiles],
+  );
+
+  const migrateLegacyProfiles = useCallback(async (oldPassword: string): Promise<number> => {
+    if (!oldPassword) throw new Error('请输入旧的加密主密码');
+    const legacy = profiles.filter((p) => !isDeviceProfile(p));
     let count = 0;
-    const next: Record<string, ApiCredential> = { ...unlocked };
-    for (const p of profiles) {
+    let nextProfiles = [...profiles];
+    let firstMigratedId: string | null = null;
+    const newUnlocked: Record<string, ApiCredential> = {};
+    for (const p of legacy) {
       try {
-        next[p.id] = await decryptCredential(p, password);
+        const cred = await decryptCredentialLegacy(p, oldPassword);
+        const enc = await encryptCredentialDevice(cred, { id: p.id });
+        const item: StoredProfileMeta = {
+          ...enc,
+          label: p.label,
+          keyHint: p.keyHint || maskKeyHint(cred.apiKey),
+          demoTrading: p.demoTrading,
+          createdAt: p.createdAt || Date.now(),
+        };
+        nextProfiles = nextProfiles.map((x) => (x.id === p.id ? item : x));
+        newUnlocked[p.id] = cred;
+        if (!firstMigratedId) firstMigratedId = p.id;
         count++;
-      } catch { /* profile encrypted with a different password, stays locked */ }
+      } catch { /* try next profile in case passwords differ */ }
     }
-    if (count === 0) throw new Error('密码错误，或没有使用该密码加密的 API 账户');
-    setUnlocked(next);
-    // Pick active: keep current if now unlocked, else first unlocked profile
-    let nextActive = activeProfileId && next[activeProfileId] ? activeProfileId : profiles.find((p) => next[p.id])?.id || null;
-    if (nextActive) {
-      setActiveProfileId(nextActive);
-      localStorage.setItem(LS_ACTIVE_PROFILE, nextActive);
-    }
+    if (count === 0) throw new Error('旧密码不正确，无法解密任何旧格式账户');
+    saveProfiles(nextProfiles);
+    setUnlocked((prev) => ({ ...prev, ...newUnlocked }));
+    setProfiles(nextProfiles);
+    if (firstMigratedId) setActiveProfileId(firstMigratedId);
     return count;
-  }, [profiles, unlocked, activeProfileId]);
+  }, [profiles]);
 
-  const saveProfile = useCallback(async (cred: ApiCredential, masterPassword: string): Promise<StoredProfileMeta> => {
+  const saveProfile = useCallback(async (cred: ApiCredential): Promise<StoredProfileMeta> => {
     if (!cred.label.trim()) throw new Error('请填写账户备注名');
     if (!cred.apiKey.trim() || !cred.secret.trim() || cred.passphrase === '') throw new Error('ApiKey、Secret、Passphrase 均不能为空');
     const clean: ApiCredential = {
@@ -543,8 +555,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       demoTrading: Boolean(cred.demoTrading),
     };
     const existing = profiles.find((p) => p.label === clean.label);
-    // Reuse same salt if overwriting same label with same master password so subsequent vault unlock still matches
-    const enc = await encryptCredential(clean, masterPassword, existing ? { id: existing.id, saltB64: existing.kdfSalt } : undefined);
+    const enc = await encryptCredentialDevice(clean, existing ? { id: existing.id } : undefined);
     const item: StoredProfileMeta = {
       ...enc,
       label: clean.label,
@@ -557,7 +568,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setProfiles(nextProfiles);
     setUnlocked((prev) => ({ ...prev, [item.id]: clean }));
     setActiveProfileId(item.id);
-    localStorage.setItem(LS_ACTIVE_PROFILE, item.id);
     return item;
   }, [profiles]);
 
@@ -744,8 +754,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     instruments, instrumentsReady, tickers, markPrices, tickersLoading, tickersError, refreshTickers, wsConnected,
     watchlist, toggleWatch,
     profiles, unlocked, activeProfileId, activeCred, activeLabel,
-    unlockVault, lockVault, saveProfile, removeProfile, setActiveProfile,
-    autoLockMinutes, setAutoLockMinutes,
+    legacyLockedCount, migrateLegacyProfiles, saveProfile, removeProfile, setActiveProfile,
     config, account, positions, pendingOrders, pendingAlgos, algosError,
     historyOrders, historyLoading, historyError, loadHistory,
     fills, fillsLoading, loadFills,
@@ -758,7 +767,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     theme, toggleTheme, page, navigate, selectedInstId, setSelectedInstId, selectedType, setSelectedType,
     pageParam, clearPageParam, instruments, instrumentsReady, tickers, markPrices, tickersLoading, tickersError,
     refreshTickers, wsConnected, watchlist, toggleWatch, profiles, unlocked, activeProfileId, activeCred, activeLabel,
-    unlockVault, lockVault, saveProfile, removeProfile, setActiveProfile, autoLockMinutes, setAutoLockMinutes,
+    legacyLockedCount, migrateLegacyProfiles, saveProfile, removeProfile, setActiveProfile,
     config, account, positions, pendingOrders, pendingAlgos, algosError, historyOrders, historyLoading, historyError,
     loadHistory, fills, fillsLoading, loadFills, funding, fundingLoading, loadFunding, accountReady, accountError,
     accountLoading, refreshAccount, refreshAlgos, notify, toasts, confirmAction, confirmState, closeConfirm,
