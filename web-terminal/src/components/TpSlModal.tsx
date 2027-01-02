@@ -13,6 +13,8 @@ export interface TpSlTarget {
   defaultSide?: 'buy' | 'sell';
   defaultSz?: number;
   defaultTdMode?: string;
+  defaultTpPrice?: number;
+  defaultSlPrice?: number;
 }
 
 export function TpSlModal({ target, onClose }: { target: TpSlTarget | null; onClose: () => void }) {
@@ -31,7 +33,9 @@ export function TpSlModal({ target, onClose }: { target: TpSlTarget | null; onCl
     const pos = target.pos;
     const maxSz = pos ? Math.abs(pos.pos) : (target.defaultSz ?? 0);
     setSzStr(maxSz > 0 ? String(maxSz) : '');
-    setTpPrice(''); setSlPrice(''); setTpOrdPx(''); setSlOrdPx('');
+    setTpPrice(target.defaultTpPrice && target.defaultTpPrice > 0 ? String(target.defaultTpPrice) : '');
+    setSlPrice(target.defaultSlPrice && target.defaultSlPrice > 0 ? String(target.defaultSlPrice) : '');
+    setTpOrdPx(''); setSlOrdPx('');
     setTriggerType('last');
   }, [target]);
 

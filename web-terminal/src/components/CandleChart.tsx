@@ -4,6 +4,7 @@ import { K_BAR_LIST } from '../state/AppContext';
 import { pubGet } from '../lib/okxClient';
 import { okxWs } from '../lib/wsClient';
 import { decimalsOfStep } from '../lib/format';
+import { ChartTradeOverlay } from './ChartTradeOverlay';
 
 const BAR_PERIOD: Record<string, Period> = {
   '1m': { type: 'minute' as PeriodType, span: 1 },
@@ -147,6 +148,9 @@ export const CandleChart = React.memo(function CandleChart({
   const [mainInd, setMainInd] = useState('MA');
   const [subInds, setSubInds] = useState<string[]>(['VOL']);
   const [loadErr, setLoadErr] = useState<string | null>(null);
+  const [chartInst, setChartInst] = useState<Chart | null>(null);
+  const [showMarks, setShowMarks] = useState(true);
+  const [showLines, setShowLines] = useState(true);
 
   // 1) Create chart + single DataLoader once on mount
   useEffect(() => {
@@ -155,6 +159,7 @@ export const CandleChart = React.memo(function CandleChart({
     const chart = init(el, { locale: 'zh-CN', timezone: 'Asia/Shanghai' });
     if (!chart) return;
     chartRef.current = chart;
+    setChartInst(chart);
     chart.setOffsetRightDistance(60);
     chart.setBarSpace(9);
 
@@ -228,6 +233,7 @@ export const CandleChart = React.memo(function CandleChart({
     return () => {
       dispose(el);
       chartRef.current = null;
+      setChartInst(null);
       barCbRef.current = null;
     };
   }, []);
@@ -352,6 +358,9 @@ export const CandleChart = React.memo(function CandleChart({
           <span className="txt-3" style={{ margin: '0 3px' }}>|</span>
           <button className={`bar-btn ${styleMode === 'candle' ? 'active' : ''}`} onClick={() => setStyleMode('candle')} title="交易所蜡烛图（红绿涨跌）">K线</button>
           <button className={`bar-btn ${styleMode === 'area' ? 'active' : ''}`} onClick={() => setStyleMode('area')}>折线</button>
+          <span className="txt-3" style={{ margin: '0 3px' }}>|</span>
+          <button className={`bar-btn ${showMarks ? 'active' : ''}`} onClick={() => setShowMarks((v) => !v)} title="显示当前交易对的买入(B绿)/卖出(S红)成交点（现货与永续均支持）">买卖点</button>
+          <button className={`bar-btn ${showLines ? 'active' : ''}`} onClick={() => setShowLines((v) => !v)} title="显示持仓/现货买入成本线与可上下拖拽的止盈止损线">成本止盈</button>
         </div>
         <div className="flex gap4 nowrap">
           <select className="select" style={{ width: 'auto', padding: '2px 6px', fontSize: 11.5 }} value={mainInd} onChange={(e) => setMainInd(e.target.value)}>
@@ -366,7 +375,9 @@ export const CandleChart = React.memo(function CandleChart({
       <div className="chart-holder">
         {loadErr && <div className="state-box" style={{ position: 'absolute', top: 8, left: 0, right: 0, zIndex: 5, color: 'var(--text-1)' }}>K线异常：{loadErr}（下次切换或网络恢复后自动重试）</div>}
         <div ref={holderRef} className="chart-canvas" />
+        <ChartTradeOverlay chart={chartInst} canvasRef={holderRef} instId={instId} tickSz={tickSz} bar={bar} showMarks={showMarks} showLines={showLines} />
       </div>
     </div>
   );
 });
+

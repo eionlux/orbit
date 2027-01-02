@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowLeftRight, ArrowUpRight, QrCode, Coins, BarChart3, Eye, EyeOff, ExternalLink, Lock, Unlock } from 'lucide-react';
+import { ArrowLeftRight, ArrowUpRight, QrCode, Coins, BarChart3, Eye, EyeOff, Lock, Unlock } from 'lucide-react';
 import { useApp } from '../state/AppContext';
 import { buildTpSlSummary } from '../lib/positionSummary';
 import { changePct, fmtCompact, fmtMoney, fmtPct, fmtPrice, fmtQty, fmtSignedMoney, shortInst } from '../lib/format';
@@ -88,7 +88,6 @@ export function HomePage() {
           { label: '收款二维码', icon: <QrCode size={14} />, go: () => navigate('assets', { tab: 'deposit' }) },
           { label: '借贷 / 还币', icon: <Coins size={14} />, go: () => navigate('assets', { tab: 'borrow' }) },
           { label: '持仓与止盈止损', icon: <Coins size={14} />, go: () => navigate('positions') },
-          { label: 'Legend 清算热力图', icon: <ExternalLink size={14} />, go: () => navigate('legend') },
         ].map((q) => <button key={q.label} className="btn" onClick={q.go}>{q.icon}{q.label}</button>)}
       </div>
 
@@ -172,11 +171,6 @@ export function HomePage() {
                 })}
               </div>
             )}
-          </div>
-          <div className="panel card-pad">
-            <div className="flex between mb8"><strong>CoinGlass Legend 专业图表</strong><ExternalLink size={14} className="txt-2" /></div>
-            <div className="hint mb12">内置 CoinGlass Legend 清算热力图、订单流与专业绘图工具，随时一键跳转。</div>
-            <div className="flex gap8"><button className="btn btn-sm" onClick={() => navigate('legend')}>内嵌打开 Legend</button><a className="btn btn-sm btn-ghost" href="https://www.coinglass.com/zh/legend" target="_blank" rel="noreferrer">新窗口打开 ↗</a></div>
           </div>
         </div>
       </div>

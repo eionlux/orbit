@@ -196,7 +196,7 @@ export interface StoredProfileMeta {
   createdAt: number;
 }
 
-export type PageKey = 'home' | 'trade' | 'markets' | 'positions' | 'assets' | 'legend' | 'settings';
+export type PageKey = 'home' | 'trade' | 'markets' | 'positions' | 'assets' | 'settings';
 export type ThemeMode = 'dark' | 'light';
 
 export interface PositionTpSlSummary {

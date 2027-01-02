@@ -8,7 +8,6 @@ import { TradePage } from './pages/TradePage';
 import { MarketsPage } from './pages/MarketsPage';
 import { PositionsPage } from './pages/PositionsPage';
 import { AssetsPage } from './pages/AssetsPage';
-import { LegendPage } from './pages/LegendPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { PageKey } from './types';
 
@@ -33,7 +32,6 @@ function Shell() {
     { key: 'markets', label: '行情' },
     { key: 'positions', label: '持仓' },
     { key: 'assets', label: '资产' },
-    { key: 'legend', label: 'Legend' },
   ];
 
   const readyIds = profiles.filter((p) => p.kdfIter === 0).map((p) => p.id);
@@ -91,7 +89,6 @@ function Shell() {
       {page === 'markets' && <MarketsPage />}
       {page === 'positions' && <PositionsPage />}
       {page === 'assets' && <AssetsPage />}
-      {page === 'legend' && <LegendPage />}
       {page === 'settings' && <SettingsPage />}
 
       <ConfirmModalHost />
