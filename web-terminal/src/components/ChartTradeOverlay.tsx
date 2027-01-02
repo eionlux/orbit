@@ -116,35 +116,36 @@ export const ChartTradeOverlay = React.memo(function ChartTradeOverlay(props: Pr
   const liveRefPx = markPrices[instId] || tickers[instId]?.last || 0;
   const refPrice = costPrice > 0 ? costPrice : liveRefPx;
 
-  const [tpDraft, setTpDraft] = useState(0);
-  const [slDraft, setSlDraft] = useState(0);
-  const [dirty, setDirty] = useState(false);
-  const [dragKind, setDragKind] = useState<'tp' | 'sl' | null>(null);
-  const dragInfoRef = useRef<{ kind: 'tp' | 'sl'; pid: number } | null>(null);
+  // Draft TP/SL are NULL by default — only created when user pulls them out from the cost line handle
+  const [tpDraft, setTpDraft] = useState<number | null>(null);
+  const [slDraft, setSlDraft] = useState<number | null>(null);
+  const [dragKind, setDragKind] = useState<'tp' | 'sl' | 'pull' | null>(null);
+  const dragInfoRef = useRef<{ mode: 'tp' | 'sl' | 'pull'; pid: number; startClientY: number; active: 'tp' | 'sl' | null } | null>(null);
   const [modalTarget, setModalTarget] = useState<TpSlTarget | null>(null);
 
   useEffect(() => {
-    setDirty(false);
+    setTpDraft(null);
+    setSlDraft(null);
     setDragKind(null);
     setModalTarget(null);
   }, [instId, activeCred]);
-
-  useEffect(() => {
-    if (dirty || dragKind !== null) return;
-    if (!(refPrice > 0)) return;
-    const defTp = roundToStep(refPrice * (dir === 1 ? 1.02 : 0.98), stepStr);
-    const defSl = roundToStep(refPrice * (dir === 1 ? 0.98 : 1.02), stepStr);
-    setTpDraft(liveTpSl.tp > 0 ? liveTpSl.tp : defTp);
-    setSlDraft(liveTpSl.sl > 0 ? liveTpSl.sl : defSl);
-  }, [instId, refPrice, liveTpSl.tp, liveTpSl.sl, stepStr, dir, dirty, dragKind]);
 
   const startDrag = (kind: 'tp' | 'sl', ev: React.PointerEvent) => {
     if (!chart) return;
     if (ev.pointerType === 'mouse' && ev.button !== 0) return;
     ev.preventDefault();
     ev.stopPropagation();
-    dragInfoRef.current = { kind, pid: ev.pointerId };
+    dragInfoRef.current = { mode: kind, pid: ev.pointerId, startClientY: ev.clientY, active: kind };
     setDragKind(kind);
+  };
+
+  const startPull = (ev: React.PointerEvent) => {
+    if (!chart || costPrice <= 0) return;
+    if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    dragInfoRef.current = { mode: 'pull', pid: ev.pointerId, startClientY: ev.clientY, active: null };
+    setDragKind('pull');
   };
 
   useEffect(() => {
@@ -162,16 +163,35 @@ export const ChartTradeOverlay = React.memo(function ChartTradeOverlay(props: Pr
       const maxY = Math.max(minY + 1, box.bottom - 8);
       const yLocal = Math.max(minY, Math.min(maxY, ev.clientY - rect.top));
       const p = yToStepPrice(chart, yLocal, stepStr);
-      if (p > 0) {
-        if (dragKind === 'tp') setTpDraft(p);
+      if (!(p > 0)) return;
+
+      if (info.mode === 'tp' || info.mode === 'sl') {
+        if (info.mode === 'tp') setTpDraft(p);
         else setSlDraft(p);
+        return;
       }
+
+      // Pulling out from cost handle: up = TP line, down = SL line (threshold 5px)
+      const dy = ev.clientY - info.startClientY;
+      if (info.active === null && Math.abs(dy) < 5) return;
+      const nextKind: 'tp' | 'sl' = dy < 0 ? 'tp' : 'sl';
+      if (info.active && info.active !== nextKind) {
+        if (info.active === 'tp') setTpDraft(null);
+        else setSlDraft(null);
+      }
+      info.active = nextKind;
+      let priceVal = p;
+      if (costPrice > 0) {
+        if (nextKind === 'tp' && priceVal <= costPrice) priceVal = roundToStep(costPrice + tickUnit, stepStr);
+        if (nextKind === 'sl' && priceVal >= costPrice) priceVal = Math.max(tickUnit, roundToStep(costPrice - tickUnit, stepStr));
+      }
+      if (nextKind === 'tp') setTpDraft(priceVal);
+      else setSlDraft(priceVal);
     };
     const onUp = (ev: PointerEvent) => {
       if (ev.pointerId !== pid) return;
       dragInfoRef.current = null;
       setDragKind(null);
-      setDirty(true);
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
@@ -187,7 +207,7 @@ export const ChartTradeOverlay = React.memo(function ChartTradeOverlay(props: Pr
       document.body.style.userSelect = prevUserSelect;
       document.body.style.cursor = prevCursor;
     };
-  }, [dragKind, chart, canvasRef, stepStr]);
+  }, [dragKind, chart, canvasRef, stepStr, tickUnit, costPrice]);
   interface MarkerRenderItem {
     key: string;
     side: 'buy' | 'sell';
@@ -229,8 +249,8 @@ export const ChartTradeOverlay = React.memo(function ChartTradeOverlay(props: Pr
   const holderH = canvasRef.current ? canvasRef.current.clientHeight : 0;
   const paneBox = chart ? mainPaneBox(chart, holderH) : { top: 0, bottom: 0 };
   const costY = costPrice > 0 ? priceToY(chart, costPrice) : null;
-  const tpY = tpDraft > 0 ? priceToY(chart, tpDraft) : null;
-  const slY = slDraft > 0 ? priceToY(chart, slDraft) : null;
+  const tpY = tpDraft !== null && tpDraft > 0 ? priceToY(chart, tpDraft) : null;
+  const slY = slDraft !== null && slDraft > 0 ? priceToY(chart, slDraft) : null;
 
   const inPane = (y: number | null): boolean =>
     y !== null && chart !== null && y >= paneBox.top + 2 && y <= paneBox.bottom - 2;
@@ -241,21 +261,30 @@ export const ChartTradeOverlay = React.memo(function ChartTradeOverlay(props: Pr
   };
 
   const openPrefillModal = () => {
+    const tpVal = tpDraft !== null && tpDraft > 0 ? tpDraft : undefined;
+    const slVal = slDraft !== null && slDraft > 0 ? slDraft : undefined;
     if (pos) {
-      setModalTarget({ instId, pos, defaultTpPrice: tpDraft > 0 ? tpDraft : undefined, defaultSlPrice: slDraft > 0 ? slDraft : undefined });
+      setModalTarget({ instId, pos, defaultTpPrice: tpVal, defaultSlPrice: slVal });
     } else {
       setModalTarget({
         instId,
         defaultSide: 'sell',
         defaultSz: spotCost.qty > 0 ? spotCost.qty : undefined,
         defaultTdMode: 'cash',
-        defaultTpPrice: tpDraft > 0 ? tpDraft : undefined,
-        defaultSlPrice: slDraft > 0 ? slDraft : undefined,
+        defaultTpPrice: tpVal,
+        defaultSlPrice: slVal,
       });
     }
   };
 
-  const hasTpOrSl = liveTpSl.tp > 0 || liveTpSl.sl > 0 || costPrice > 0;
+  const hasAnyDraft = tpDraft !== null || slDraft !== null;
+  const liveHint = liveTpSl.tp > 0 || liveTpSl.sl > 0
+    ? `已挂 ${liveTpSl.tp > 0 ? 'TP ' + fmtPrice(liveTpSl.tp, priceDec) : ''}${liveTpSl.tp > 0 && liveTpSl.sl > 0 ? ' / ' : ''}${liveTpSl.sl > 0 ? 'SL ' + fmtPrice(liveTpSl.sl, priceDec) : ''}`
+    : '';
+  const loadLiveToDraft = () => {
+    setTpDraft(liveTpSl.tp > 0 ? liveTpSl.tp : null);
+    setSlDraft(liveTpSl.sl > 0 ? liveTpSl.sl : null);
+  };
 
   return (
     <>
@@ -279,40 +308,44 @@ export const ChartTradeOverlay = React.memo(function ChartTradeOverlay(props: Pr
             y={costY as number}
             priceText={fmtPrice(costPrice, priceDec)}
             pnlText={pos ? fmtSignedMoney(pos.upl) : (spotCost.avg > 0 ? pnlText(liveRefPx) : null)}
-            onClick={openPrefillModal}
+            onPullStart={startPull}
+            liveHint={liveHint}
+            onLoadLive={loadLiveToDraft}
           />
         )}
 
-        {showLines && hasTpOrSl && inPane(tpY) && (
+        {showLines && tpDraft !== null && inPane(tpY) && (
           <OverlayLineView
             kind="tp"
             y={tpY as number}
             priceText={fmtPrice(tpDraft, priceDec)}
             pnlText={pnlText(tpDraft)}
-            live={liveTpSl.tp > 0 && liveTpSl.tp === tpDraft}
+            live={false}
             dragging={dragKind === 'tp'}
             onPointerDown={(e) => startDrag('tp', e)}
+            onRemove={() => setTpDraft(null)}
           />
         )}
 
-        {showLines && hasTpOrSl && inPane(slY) && (
+        {showLines && slDraft !== null && inPane(slY) && (
           <OverlayLineView
             kind="sl"
             y={slY as number}
             priceText={fmtPrice(slDraft, priceDec)}
             pnlText={pnlText(slDraft)}
-            live={liveTpSl.sl > 0 && liveTpSl.sl === slDraft}
+            live={false}
             dragging={dragKind === 'sl'}
             onPointerDown={(e) => startDrag('sl', e)}
+            onRemove={() => setSlDraft(null)}
           />
         )}
 
-        {showLines && dirty && (
+        {showLines && hasAnyDraft && (
           <div className="ov-draft-bar" data-testid="tp-sl-draft-bar">
-            <span>止盈 <strong className="num up-txt">{fmtPrice(tpDraft, priceDec)}</strong></span>
-            <span>止损 <strong className="num down-txt">{fmtPrice(slDraft, priceDec)}</strong></span>
+            {tpDraft !== null && <span>止盈 <strong className="num up-txt">{fmtPrice(tpDraft, priceDec)}</strong></span>}
+            {slDraft !== null && <span>止损 <strong className="num down-txt">{fmtPrice(slDraft, priceDec)}</strong></span>}
             <button className="btn btn-xs btn-primary" onClick={openPrefillModal}>确认挂到交易所</button>
-            <button className="btn btn-xs btn-ghost" title="还原为交易所当前策略价" onClick={() => setDirty(false)}><RotateCcw size={12} /></button>
+            <button className="btn btn-xs btn-ghost" title="清除图上未提交的止盈止损草稿线" onClick={() => { setTpDraft(null); setSlDraft(null); }}><RotateCcw size={12} /> 清除草稿</button>
           </div>
         )}
       </div>

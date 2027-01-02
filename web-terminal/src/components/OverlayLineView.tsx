@@ -1,5 +1,5 @@
 import React from 'react';
-import { GripHorizontal } from 'lucide-react';
+import { GripHorizontal, X, ChevronsUpDown } from 'lucide-react';
 
 export function OverlayLineView({
   kind,
@@ -9,7 +9,10 @@ export function OverlayLineView({
   live,
   dragging,
   onPointerDown,
-  onClick,
+  onRemove,
+  onPullStart,
+  liveHint,
+  onLoadLive,
 }: {
   kind: 'cost' | 'tp' | 'sl';
   y: number;
@@ -18,7 +21,10 @@ export function OverlayLineView({
   live?: boolean;
   dragging?: boolean;
   onPointerDown?: (e: React.PointerEvent) => void;
-  onClick?: () => void;
+  onRemove?: () => void;
+  onPullStart?: (e: React.PointerEvent) => void;
+  liveHint?: string;
+  onLoadLive?: () => void;
 }) {
   const lineColor = kind === 'tp' ? 'var(--up)' : kind === 'sl' ? 'var(--down)' : 'var(--text-2)';
   const dash = kind === 'cost' ? 'dashed' : live && !dragging ? 'solid' : 'dashed';
@@ -37,16 +43,32 @@ export function OverlayLineView({
         style={{ borderTopColor: lineColor, borderTopStyle: dash }}
       />
       {kind === 'cost' ? (
-        <div
-          className={cls}
-          style={{ pointerEvents: onClick ? 'auto' : 'none' }}
-          onClick={onClick}
-          title="点击查看或修改止盈止损"
-          data-testid="ov-cost-chip"
-        >
-          <strong>{tag}</strong>
-          <span className="num">{priceText}</span>
-          {pnlText ? <span className="ov-pnl">{pnlText}</span> : null}
+        <div className="ov-cost-group">
+          <div className={cls} data-testid="ov-cost-chip" title="当前成本价">
+            <strong>{tag}</strong>
+            <span className="num">{priceText}</span>
+            {pnlText ? <span className="ov-pnl">{pnlText}</span> : null}
+          </div>
+          <button
+            type="button"
+            className="ov-pull-handle"
+            data-testid="ov-pull-handle"
+            title="按住这个把手：往上拉出止盈线，往下拉出止损线"
+            onPointerDown={onPullStart}
+          >
+            <ChevronsUpDown size={12} />
+            <span>止盈/止损</span>
+          </button>
+          {liveHint && onLoadLive ? (
+            <button
+              type="button"
+              className="ov-live-pill"
+              title="把交易所当前已挂的止盈止损价拉到图上继续拖动调整"
+              onClick={onLoadLive}
+            >
+              {liveHint}
+            </button>
+          ) : null}
         </div>
       ) : (
         <>
@@ -66,6 +88,17 @@ export function OverlayLineView({
             <strong>{tag}</strong>
             <span className="num" data-testid={kind === 'tp' ? 'ov-tp-val' : 'ov-sl-val'}>{priceText}</span>
             {pnlText ? <span className="ov-pnl">{pnlText}</span> : null}
+            {onRemove ? (
+              <span
+                className="ov-chip-del"
+                data-testid={kind === 'tp' ? 'ov-tp-remove' : 'ov-sl-remove'}
+                title="移除这条草稿线（不影响交易所已有订单）"
+                onPointerDown={(e) => { e.stopPropagation(); e.preventDefault(); }}
+                onClick={(e) => { e.stopPropagation(); onRemove(); }}
+              >
+                <X size={11} />
+              </span>
+            ) : null}
           </div>
         </>
       )}

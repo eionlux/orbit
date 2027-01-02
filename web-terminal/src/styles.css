@@ -490,3 +490,20 @@ input[type='range'].mono-slider { width: 100%; accent-color: var(--text-1); heig
   pointer-events: auto; white-space: nowrap; font-size: 12px; color: var(--text-1);
 }
 
+
+.ov-cost-group { position: absolute; left: 8px; top: -11px; display: inline-flex; align-items: center; gap: 6px; pointer-events: none; }
+.ov-cost-group .ov-chip { position: static; margin: 0; }
+.ov-pull-handle {
+  height: 21px; display: inline-flex; align-items: center; gap: 4px; padding: 0 7px; border-radius: 3px;
+  font-size: 11px; line-height: 1; cursor: ns-resize; pointer-events: auto; user-select: none; touch-action: none;
+  border: 1px solid var(--line-strong); background: var(--bg-panel); color: var(--text-1);
+  box-shadow: 0 1px 4px rgba(0,0,0,0.12); font-weight: 600;
+}
+.ov-pull-handle:hover { background: var(--bg-hover); border-color: var(--text-2); }
+.ov-live-pill {
+  height: 21px; display: inline-flex; align-items: center; padding: 0 6px; border-radius: 3px;
+  font-size: 10.5px; cursor: pointer; pointer-events: auto; user-select: none;
+  border: 1px dashed var(--line-strong); background: var(--bg-panel); color: var(--text-2);
+}
+.ov-chip-del { display: inline-flex; align-items: center; justify-content: center; margin-left: 2px; padding: 1px; border-radius: 2px; opacity: 0.75; }
+.ov-chip-del:hover { opacity: 1; background: rgba(128,128,128,0.2); }
