@@ -16,6 +16,7 @@ export interface Instrument {
   ctValCcy: string;
   state: string;
   contractValue: number;
+  maxLever?: number;
   priceDecimals: number;
   sizeDecimals: number;
 }

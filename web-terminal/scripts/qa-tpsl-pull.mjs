@@ -182,7 +182,7 @@ try {
   console.log('3) After pull handle DOWN 60px (expect hasTp true and hasSl true, slY > costY):', JSON.stringify(afterDown));
   await shot('03-pulled-down-sl.png');
 
-  await evalJs(`document.querySelector('[data-testid="tp-sl-draft-bar"] button.btn-primary')?.click()`);
+  await evalJs(`document.querySelector('[data-testid="tp-sl-line-confirm"]')?.click()`);
   await sleep(1000);
   const modal = await evalJs(`(() => { const p = Array.from(document.querySelectorAll('.modal-overlay input[type="number"]')).map(i => i.value); return { open: Boolean(document.querySelector('.modal-overlay')), inputs: p }; })()`);
   console.log('4) Prefill modal inputs (sz, tp, tpOrd, sl, slOrd):', JSON.stringify(modal));
@@ -201,4 +201,5 @@ try {
   try { await send('Browser.close'); } catch {}
   process.exit(0);
 }
+
 

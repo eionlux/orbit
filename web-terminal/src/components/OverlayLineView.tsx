@@ -13,6 +13,7 @@ export function OverlayLineView({
   onPullStart,
   liveHint,
   onLoadLive,
+  onConfirm,
 }: {
   kind: 'cost' | 'tp' | 'sl';
   y: number;
@@ -25,6 +26,7 @@ export function OverlayLineView({
   onPullStart?: (e: React.PointerEvent) => void;
   liveHint?: string;
   onLoadLive?: () => void;
+  onConfirm?: () => void;
 }) {
   const lineColor = kind === 'tp' ? 'var(--up)' : kind === 'sl' ? 'var(--down)' : 'var(--text-2)';
   const dash = kind === 'cost' ? 'dashed' : live && !dragging ? 'solid' : 'dashed';
@@ -77,13 +79,14 @@ export function OverlayLineView({
             onPointerDown={onPointerDown}
             style={{ cursor: 'ns-resize' }}
           />
-          <div
-            className={cls}
-            onPointerDown={onPointerDown}
-            style={{ cursor: 'ns-resize' }}
-            title="按住上下拖动调整触发价格"
-            data-testid={kind === 'tp' ? 'ov-tp-chip' : 'ov-sl-chip'}
-          >
+          <div className="ov-tpsl-group">
+            <div
+              className={cls}
+              onPointerDown={onPointerDown}
+              style={{ cursor: 'ns-resize' }}
+              title="按住上下拖动调整触发价格"
+              data-testid={kind === 'tp' ? 'ov-tp-chip' : 'ov-sl-chip'}
+            >
             <GripHorizontal size={11} />
             <strong>{tag}</strong>
             <span className="num" data-testid={kind === 'tp' ? 'ov-tp-val' : 'ov-sl-val'}>{priceText}</span>
@@ -100,6 +103,19 @@ export function OverlayLineView({
               </span>
             ) : null}
           </div>
+              {onConfirm && (
+                <button
+                  type="button"
+                  className="ov-confirm-btn"
+                  data-testid="tp-sl-line-confirm"
+                  title="把图上拉出的止盈/止损草稿确认挂到交易所"
+                  onPointerDown={(e) => { e.stopPropagation(); e.preventDefault(); }}
+                  onClick={(e) => { e.stopPropagation(); onConfirm(); }}
+                >
+                  确认挂到交易所
+                </button>
+              )}
+            </div>
         </>
       )}
     </div>

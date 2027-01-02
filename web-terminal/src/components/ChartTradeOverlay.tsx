@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { Chart } from 'klinecharts';
-import { RotateCcw } from 'lucide-react';
 import { useApp } from '../state/AppContext';
 import { privGet } from '../lib/okxClient';
 import { estimateClosePnl } from '../lib/tradeMath';
@@ -324,6 +323,7 @@ export const ChartTradeOverlay = React.memo(function ChartTradeOverlay(props: Pr
             dragging={dragKind === 'tp'}
             onPointerDown={(e) => startDrag('tp', e)}
             onRemove={() => setTpDraft(null)}
+            onConfirm={openPrefillModal}
           />
         )}
 
@@ -337,16 +337,8 @@ export const ChartTradeOverlay = React.memo(function ChartTradeOverlay(props: Pr
             dragging={dragKind === 'sl'}
             onPointerDown={(e) => startDrag('sl', e)}
             onRemove={() => setSlDraft(null)}
+            onConfirm={openPrefillModal}
           />
-        )}
-
-        {showLines && hasAnyDraft && (
-          <div className="ov-draft-bar" data-testid="tp-sl-draft-bar">
-            {tpDraft !== null && <span>止盈 <strong className="num up-txt">{fmtPrice(tpDraft, priceDec)}</strong></span>}
-            {slDraft !== null && <span>止损 <strong className="num down-txt">{fmtPrice(slDraft, priceDec)}</strong></span>}
-            <button className="btn btn-xs btn-primary" onClick={openPrefillModal}>确认挂到交易所</button>
-            <button className="btn btn-xs btn-ghost" title="清除图上未提交的止盈止损草稿线" onClick={() => { setTpDraft(null); setSlDraft(null); }}><RotateCcw size={12} /> 清除草稿</button>
-          </div>
         )}
       </div>
 

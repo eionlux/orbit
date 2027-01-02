@@ -485,10 +485,28 @@ input[type='range'].mono-slider { width: 100%; accent-color: var(--text-1); heig
 .ov-pnl { color: var(--text-2); font-size: 10.5px; }
 .ov-draft-bar {
   position: absolute; top: 56px; right: 82px; z-index: 30;
-  display: flex; align-items: center; gap: 10px; padding: 5px 9px; border-radius: 5px;
-  background: var(--bg-panel); border: 1px solid var(--line-strong); box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
-  pointer-events: auto; white-space: nowrap; font-size: 12px; color: var(--text-1);
+  display: none;
 }
+.ov-tpsl-group { position: absolute; left: 8px; top: -11px; display: inline-flex; align-items: center; gap: 6px; pointer-events: none; }
+.ov-tpsl-group .ov-chip { position: static; margin: 0; }
+.ov-confirm-btn {
+  height: 22px; display: inline-flex; align-items: center; padding: 0 9px; border-radius: 3px;
+  font-size: 11px; font-weight: 600; line-height: 1; cursor: pointer; white-space: nowrap;
+  border: 1px solid var(--up); background: var(--up); color: #ffffff;
+  box-shadow: 0 1px 4px rgba(0,0,0,0.15); user-select: none; pointer-events: auto;
+}
+.ov-confirm-btn:hover { opacity: 0.9; }
+
+.ticket-body .mb12 { margin-bottom: 6px !important; }
+.ticket-body .mb8 { margin-bottom: 5px !important; }
+.ticket-body .mt8 { margin-top: 5px !important; }
+.ticket-body .mt4 { margin-top: 4px !important; }
+.ticket-body { padding: 9px 12px 14px; }
+.ticket-body .input { padding: 6px 9px; }
+.ticket-body .seg-btn { padding: 5px 8px; font-size: 12px; }
+.ticket-body .mono-slider { margin: 4px 0 2px; }
+.lev-pop { background: var(--bg-panel-2); border: 1px solid var(--line-strong); border-radius: 5px; padding: 8px 10px; margin-bottom: 6px; }
+.lev-scale { display: flex; justify-content: space-between; font-size: 10.5px; color: var(--text-3); margin-top: 3px; font-variant-numeric: tabular-nums; }
 
 
 .ov-cost-group { position: absolute; left: 8px; top: -11px; display: inline-flex; align-items: center; gap: 6px; pointer-events: none; }

@@ -302,6 +302,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               ctValCcy: String(raw.ctValCcy || ''),
               state: String(raw.state || ''),
               contractValue: Number.isFinite(ctVal) ? ctVal * (Number.isFinite(ctMult) && ctMult > 0 ? ctMult : 1) : 0,
+              maxLever: Number(raw.lever) > 0 ? Number(raw.lever) : 100,
               priceDecimals: Math.max(0, (tickSz.split('.')[1] || '').length),
               sizeDecimals: Math.max(0, (lotSz.split('.')[1] || '').length),
             };
