@@ -622,7 +622,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           upl: dNum(e.upl),
           liab: dNum(e.liab),
         })).sort((a: any, b: any) => b.eqUsd - a.eqUsd) : [];
-        setAccount({ totalEq: dNum(b.totalEq), availEq: dNum(b.availEq), uTime: dNum(b.uTime), details });
+        const usdtAvail = details.find((d: any) => d.ccy === 'USDT')?.avail ?? 0;
+        const availEqVal = dNum(b.availEq) > 0 ? dNum(b.availEq) : usdtAvail;
+        setAccount({ totalEq: dNum(b.totalEq), availEq: availEqVal, uTime: dNum(b.uTime), details });
       }
       setPositions(pos.map(normalizePosition).filter((p) => Math.abs(p.pos) > 0));
       setConfig(cfg[0] ? { acctLv: String((cfg[0] as any).acctLv || ''), posMode: String((cfg[0] as any).posMode || ''), uid: String((cfg[0] as any).uid || '') } : null);

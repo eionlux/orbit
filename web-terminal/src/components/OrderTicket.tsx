@@ -12,7 +12,7 @@ import { Instrument } from '../types';
 export function OrderTicket({ instId, pickedPrice }: { instId: string; pickedPrice?: { px: string; nonce: number } | null }) {
   const app = useApp();
   const {
-    instruments, tickers, activeCred, config, account, spotBalanceMap, accountReady,
+    instruments, tickers, activeCred, config, account, spotBalanceMap, accountReady, accountError,
     notify, confirmAction, refreshAccount, loadHistory, navigate, selectedType, setSelectedType, setSelectedInstId,
   } = app;
 
@@ -97,7 +97,7 @@ export function OrderTicket({ instId, pickedPrice }: { instId: string; pickedPri
 
   const quoteBalance = spotBalanceMap[type === 'SPOT' ? ins?.quote || 'USDT' : 'USDT'] ?? 0;
   const baseBalance = spotBalanceMap[ins?.base || ''] ?? 0;
-  const availableMargin = account?.availEq ?? 0;
+  const availableMargin = (account?.availEq ?? 0) > 0 ? (account?.availEq ?? 0) : (spotBalanceMap['USDT'] ?? 0);
 
   const blockReason = tradeSideBlockReason({
     type, side, acctLv: config?.acctLv || '', accountReady,
@@ -478,7 +478,7 @@ return (
       <div className="between mb8" style={{ fontSize: 12 }}>
         <span className="txt-2">可用余额</span>
         <div className="flex gap6" style={{ alignItems: 'center' }}>
-          <span className="num-strong">{accountReady ? availDisplay : (activeCred ? '加载中…' : '--（未绑定）')}</span>
+          <span className="num-strong">{accountError ? `读取失败：${accountError}` : (accountReady ? availDisplay : (activeCred ? '加载中…' : '--（未绑定）'))}</span>
           <button className="btn btn-ghost btn-xs" title="资金划转" onClick={() => navigate('assets', { tab: 'transfer' })}><ArrowLeftRight size={12} /></button>
         </div>
       </div>
